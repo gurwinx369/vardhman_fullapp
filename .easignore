@@ -1,0 +1,63 @@
+# EAS Build ignore rules (replaces .gitignore during EAS cloud builds)
+# Keeps backend source, docs, secrets, and local artifacts out of mobile APKs.
+
+# Backend & specs (never upload to mobile build)
+backend/
+product_scope/
+
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.cer
+*.crt
+*.mobileprovision
+
+# Google Services credentials
+google-services.json
+GoogleService-Info.plist
+
+# App builds & archives
+*.apk
+*.aab
+*.ipa
+
+# Metro
+.metro-health-check*
+
+# Debug, logs & coverage
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+logs/
+*.log
+coverage/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local env files & secrets
+.env
+.env.*
+
+# TypeScript
+*.tsbuildinfo
+
+# Generated native folders
+/ios
+/android
