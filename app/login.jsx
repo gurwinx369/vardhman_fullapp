@@ -37,19 +37,24 @@ export default function LoginScreen() {
     setLocalError('');
     clearError();
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setLocalError('Please enter a valid demo email address.');
+    const trimmedIdentifier = email.trim();
+    if (USE_MOCK_DATA) {
+      if (!trimmedIdentifier || !trimmedIdentifier.includes('@')) {
+        setLocalError('Please enter a valid demo email address.');
+        return;
+      }
+    } else if (!/^[a-z0-9._-]{3,32}$/i.test(trimmedIdentifier)) {
+      setLocalError('Enter a valid username (3-32 letters, numbers, ., _, -).');
       return;
     }
-    if (!password || password.length < 4) {
-      setLocalError('Please enter a password (min 4 characters).');
+    if (!password || password.length < (USE_MOCK_DATA ? 4 : 1)) {
+      setLocalError(USE_MOCK_DATA ? 'Please enter a password (min 4 characters).' : 'Please enter your password.');
       return;
     }
 
     setSubmitting(true);
     try {
-      await login(trimmedEmail, password);
+      await login(trimmedIdentifier, password);
       router.replace('/(tabs)');
     } catch (err) {
       setLocalError(err?.message || 'Unable to sign in.');
@@ -110,14 +115,14 @@ export default function LoginScreen() {
             ) : null}
 
             <FormField
-              label="Email Address"
+              label={USE_MOCK_DATA ? 'Email Address' : 'Username'}
               value={email}
               onChangeText={(v) => {
                 setEmail(v);
                 if (localError) setLocalError('');
               }}
-              placeholder="admin@vardhman.demo"
-              keyboardType="email-address"
+              placeholder={USE_MOCK_DATA ? 'admin@vardhman.demo' : 'e.g. sam'}
+              keyboardType={USE_MOCK_DATA ? 'email-address' : 'default'}
               autoCapitalize="none"
               autoCorrect={false}
               required

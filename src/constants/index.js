@@ -4,34 +4,40 @@
 
 export const ORDER_STATUS = Object.freeze({
   NEW: 'new',
+  ACCEPTED: 'accepted',
   PACKED: 'packed',
   SHIPPED: 'shipped',
   OUT_FOR_DELIVERY: 'out-for-delivery',
   DELIVERED: 'delivered',
   CANCELLED: 'cancelled',
+  REJECTED: 'rejected',
 });
 
 export const ORDER_STATUS_LABELS = Object.freeze({
   new: 'New',
   placed: 'New',
+  accepted: 'Accepted',
   packed: 'Packed',
   shipped: 'Shipped',
   'out-for-delivery': 'Out for Delivery',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
+  rejected: 'Rejected',
 });
 
 /**
  * Forward-only order transitions.
  */
 export const ALLOWED_ORDER_NEXT = Object.freeze({
-  new: ['packed', 'cancelled'],
-  placed: ['packed', 'cancelled'],
+  new: ['accepted', 'rejected', 'cancelled'],
+  placed: ['accepted', 'rejected', 'cancelled'],
+  accepted: ['packed', 'cancelled'],
   packed: ['shipped', 'cancelled'],
   shipped: ['out-for-delivery'],
   'out-for-delivery': ['delivered'],
   delivered: [],
   cancelled: [],
+  rejected: [],
 });
 
 export const EXCHANGE_STATUS = Object.freeze({

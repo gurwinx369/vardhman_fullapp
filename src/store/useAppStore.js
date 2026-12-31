@@ -581,6 +581,24 @@ export const useAppStore = create((set, get) => ({
     return USE_MOCK_DATA ? formatOrder(found) : found;
   },
 
+  fetchOrderById: async (id) => {
+    if (USE_MOCK_DATA) return get().getOrderById(id);
+    const fetched = await ordersRepository.getById(id);
+    if (!fetched) return null;
+    set((s) => {
+      const existsAll = s.allOrders.some((o) => String(o.id) === String(fetched.id));
+      const allOrders = existsAll
+        ? s.allOrders.map((o) => (String(o.id) === String(fetched.id) ? fetched : o))
+        : [fetched, ...s.allOrders];
+      const existsList = s.orders.some((o) => String(o.id) === String(fetched.id));
+      const orders = existsList
+        ? s.orders.map((o) => (String(o.id) === String(fetched.id) ? fetched : o))
+        : s.orders;
+      return { allOrders, orders, ordersError: null };
+    });
+    return fetched;
+  },
+
   updateOrderStatus: async (id, payload) => {
     if (USE_MOCK_DATA) {
       const state = get();
@@ -664,6 +682,28 @@ export const useAppStore = create((set, get) => ({
     }
 
     const updated = await ordersRepository.updateStatus(id, payload);
+    set((s) => ({
+      allOrders: s.allOrders.map((o) => (String(o.id) === String(id) ? updated : o)),
+      orders: s.orders.map((o) => (String(o.id) === String(id) ? updated : o)),
+      ordersError: null,
+    }));
+    await Promise.allSettled([get().refreshDashboard(), get().fetchProducts()]);
+    return updated;
+  },
+
+  acceptOrder: async (id, payload) => {
+    const updated = await ordersRepository.acceptOrder(id, payload);
+    set((s) => ({
+      allOrders: s.allOrders.map((o) => (String(o.id) === String(id) ? updated : o)),
+      orders: s.orders.map((o) => (String(o.id) === String(id) ? updated : o)),
+      ordersError: null,
+    }));
+    await Promise.allSettled([get().refreshDashboard()]);
+    return updated;
+  },
+
+  rejectOrder: async (id, payload) => {
+    const updated = await ordersRepository.rejectOrder(id, payload);
     set((s) => ({
       allOrders: s.allOrders.map((o) => (String(o.id) === String(id) ? updated : o)),
       orders: s.orders.map((o) => (String(o.id) === String(id) ? updated : o)),
@@ -820,6 +860,13 @@ export const useAppStore = create((set, get) => ({
       staffError: null,
     }));
     return updated;
+  },
+
+  resetStaffPassword: async (id, newPassword) => {
+    if (USE_MOCK_DATA) {
+      throw new Error('Password reset is available only in live backend mode.');
+    }
+    return staffRepository.resetPassword(id, newPassword);
   },
 
   // ── Notifications ───────────────────────────────────────────

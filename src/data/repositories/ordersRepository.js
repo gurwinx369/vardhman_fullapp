@@ -5,7 +5,7 @@
 
 import { USE_MOCK_DATA } from '../config';
 import { ordersRepository as mockRepo } from '../ordersRepository';
-import { get, getWithMeta, post, patch } from '../../services/api/client';
+import { get, getWithMeta, post, patch, downloadAuthenticatedPdf } from '../../services/api/client';
 import { ENDPOINTS } from '../../services/api/endpoints';
 import {
   mapOrderFromApi,
@@ -32,10 +32,28 @@ const remoteRepo = {
     return mapOrderDetailFromApi(data);
   },
 
+  async openInvoicePdf(id, orderNumber) {
+    const safeNumber = String(orderNumber || id).replace(/[^A-Za-z0-9._-]/g, '');
+    return downloadAuthenticatedPdf({
+      path: ENDPOINTS.ORDERS_INVOICE(id),
+      filename: `invoice-${safeNumber || 'order'}.pdf`,
+    });
+  },
+
   async updateStatus(id, payload) {
     const apiStatus = payload?.status === 'new' ? 'placed' : payload?.status;
     const body = { ...payload, status: apiStatus };
     const data = await patch(ENDPOINTS.ORDERS_STATUS(id), body);
+    return mapOrderDetailFromApi(data);
+  },
+
+  async acceptOrder(id, payload) {
+    const data = await post(ENDPOINTS.ORDERS_ACCEPT(id), payload);
+    return mapOrderDetailFromApi(data);
+  },
+
+  async rejectOrder(id, payload) {
+    const data = await post(ENDPOINTS.ORDERS_REJECT(id), payload);
     return mapOrderDetailFromApi(data);
   },
 
@@ -65,4 +83,17 @@ const remoteRepo = {
   },
 };
 
-export const ordersRepository = USE_MOCK_DATA ? mockRepo : remoteRepo;
+const enhancedMockRepo = {
+  ...mockRepo,
+  openInvoicePdf: async () => {
+    throw new Error('Invoice PDF preview is available when connected to the live backend.');
+  },
+  acceptOrder: async () => {
+    throw new Error('Accept order requires the live backend.');
+  },
+  rejectOrder: async () => {
+    throw new Error('Reject order requires the live backend.');
+  },
+};
+
+export const ordersRepository = USE_MOCK_DATA ? enhancedMockRepo : remoteRepo;

@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   ScrollView,
   Alert,
+  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -11,6 +12,7 @@ import { colors, fonts } from '@/theme';
 import { AppHeader } from '@/components/layout';
 import { Card, StatusBadge, Button, FormField, BottomSheet } from '@/components/ui';
 import { useAppStore } from '@/store/useAppStore';
+import { ordersRepository } from '@/data/repositories';
 import { USE_MOCK_DATA } from '@/data/config';
 import { ALLOWED_ORDER_NEXT, ORDER_STATUS_LABELS } from '@/constants';
 import { formatINR, formatShortTime } from '@/utils/format';
@@ -19,14 +21,59 @@ export default function OrderDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const orderId = params.id ? String(params.id) : '';
+  const autoOpenPdf = params.openPdf === '1';
 
   const allOrders = useAppStore((s) => s.allOrders);
+  const fetchOrderById = useAppStore((s) => s.fetchOrderById);
   const updateOrderStatus = useAppStore((s) => s.updateOrderStatus);
+  const acceptOrder = useAppStore((s) => s.acceptOrder);
+  const rejectOrder = useAppStore((s) => s.rejectOrder);
 
-  const order = useMemo(() => {
+  const cachedOrder = useMemo(() => {
     const found = allOrders.find((o) => String(o.id) === orderId);
     return found ? { ...found, timeFormatted: formatShortTime(found.createdAt) } : null;
   }, [allOrders, orderId]);
+
+  const [fetchedOrder, setFetchedOrder] = useState(null);
+  const [loadingOrder, setLoadingOrder] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const autoOpenedRef = useRef(false);
+
+  const order = useMemo(() => {
+    if (cachedOrder) return cachedOrder;
+    if (fetchedOrder && String(fetchedOrder.id) === orderId) {
+      return { ...fetchedOrder, timeFormatted: formatShortTime(fetchedOrder.createdAt) };
+    }
+    return null;
+  }, [cachedOrder, fetchedOrder, orderId]);
+
+  useEffect(() => {
+    autoOpenedRef.current = false;
+    setFetchedOrder(null);
+    setLoadFailed(false);
+  }, [orderId]);
+
+  useEffect(() => {
+    if (USE_MOCK_DATA || !orderId || cachedOrder) return undefined;
+    let active = true;
+    setLoadingOrder(true);
+    setLoadFailed(false);
+    fetchOrderById(orderId)
+      .then((res) => {
+        if (!active) return;
+        if (res) setFetchedOrder(res);
+        else setLoadFailed(true);
+      })
+      .catch(() => {
+        if (active) setLoadFailed(true);
+      })
+      .finally(() => {
+        if (active) setLoadingOrder(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [orderId, cachedOrder, fetchOrderById]);
 
   const [targetStatus, setTargetStatus] = useState(null);
   const [courier, setCourier] = useState('');
@@ -34,7 +81,29 @@ export default function OrderDetailScreen() {
   const [eta, setEta] = useState('');
   const [note, setNote] = useState('');
   const [cancelReason, setCancelReason] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState('');
+  const [deliveryTime, setDeliveryTime] = useState('17:00');
   const [updating, setUpdating] = useState(false);
+  const [openingPdf, setOpeningPdf] = useState(false);
+
+  const handleOpenPdf = useCallback(async () => {
+    if (!order || openingPdf) return;
+    setOpeningPdf(true);
+    try {
+      await ordersRepository.openInvoicePdf(order.id, order.number);
+    } catch (err) {
+      Alert.alert('PDF Unavailable', err?.message || 'Could not open order invoice PDF.');
+    } finally {
+      setOpeningPdf(false);
+    }
+  }, [order, openingPdf]);
+
+  useEffect(() => {
+    if (autoOpenPdf && order && !autoOpenedRef.current && !USE_MOCK_DATA) {
+      autoOpenedRef.current = true;
+      handleOpenPdf();
+    }
+  }, [autoOpenPdf, order, handleOpenPdf]);
 
   const openStatusUpdate = (nextStatus) => {
     setTargetStatus(nextStatus);
@@ -43,23 +112,54 @@ export default function OrderDetailScreen() {
     setEta(order?.eta || '');
     setNote('');
     setCancelReason('');
+    if (nextStatus === 'accepted' && !deliveryDate) {
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      setDeliveryDate(tomorrow.toISOString().slice(0, 10));
+      setDeliveryTime('17:00');
+    }
   };
 
   const handleConfirmStatus = async () => {
     if (!order || !targetStatus) return;
 
-    const payload = { status: targetStatus };
-    if (courier.trim()) payload.courier = courier.trim();
-    if (trackingNumber.trim()) payload.trackingNumber = trackingNumber.trim();
-    if (eta.trim()) payload.eta = eta.trim();
-    if (note.trim()) payload.note = note.trim();
-    if (targetStatus === 'cancelled' && cancelReason.trim()) {
-      payload.cancelReason = cancelReason.trim();
-    }
-
     setUpdating(true);
     try {
-      const updated = await updateOrderStatus(order.id, payload);
+      let updated;
+      if (targetStatus === 'accepted') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate.trim()) || !/^\d{2}:\d{2}$/.test(deliveryTime.trim())) {
+          Alert.alert('Invalid Date/Time', 'Use YYYY-MM-DD for date and HH:MM (24-hour IST) for time.');
+          setUpdating(false);
+          return;
+        }
+        const parsedDate = new Date(`${deliveryDate.trim()}T${deliveryTime.trim()}:00+05:30`);
+        if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
+          Alert.alert('Invalid Date/Time', 'Delivery date & time must be in the future.');
+          setUpdating(false);
+          return;
+        }
+        updated = await acceptOrder(order.id, {
+          deliveryDateTime: parsedDate.toISOString(),
+          ...(note.trim() ? { note: note.trim() } : {}),
+        });
+      } else if (targetStatus === 'rejected') {
+        if (cancelReason.trim().length < 3) {
+          Alert.alert('Reason Required', 'Enter a rejection reason (at least 3 characters).');
+          setUpdating(false);
+          return;
+        }
+        updated = await rejectOrder(order.id, { reason: cancelReason.trim() });
+      } else {
+        const payload = { status: targetStatus };
+        if (courier.trim()) payload.courier = courier.trim();
+        if (trackingNumber.trim()) payload.trackingNumber = trackingNumber.trim();
+        if (eta.trim()) payload.eta = eta.trim();
+        if (note.trim()) payload.note = note.trim();
+        if (targetStatus === 'cancelled' && cancelReason.trim()) {
+          payload.cancelReason = cancelReason.trim();
+        }
+        updated = await updateOrderStatus(order.id, payload);
+      }
+
       setTargetStatus(null);
       Alert.alert(
         'Status Updated',
@@ -79,19 +179,34 @@ export default function OrderDetailScreen() {
     <View style={styles.screen}>
       <AppHeader
         title={order ? `Order #${order.number}` : 'Order Detail'}
-        subtitle={order ? `Placed ${order.timeFormatted}${USE_MOCK_DATA ? ' • Demo' : ''}` : 'Not found'}
+        subtitle={
+          order
+            ? `Placed ${order.timeFormatted}${USE_MOCK_DATA ? ' • Demo' : ''}`
+            : loadingOrder
+            ? 'Loading...'
+            : 'Not found'
+        }
         showBack
       />
 
       {!order ? (
         <View style={styles.centerBox}>
-          <Text style={styles.errorText}>{USE_MOCK_DATA ? 'Demo order not found.' : 'Order not found.'}</Text>
-          <Button
-            title="BACK TO ORDERS"
-            onPress={() => router.replace('/orders')}
-            size="sm"
-            style={{ marginTop: 12 }}
-          />
+          {loadingOrder && !loadFailed ? (
+            <>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={styles.metaLine}>Loading order details...</Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.errorText}>{USE_MOCK_DATA ? 'Demo order not found.' : 'Order not found.'}</Text>
+              <Button
+                title="BACK TO ORDERS"
+                onPress={() => router.replace('/orders')}
+                size="sm"
+                style={{ marginTop: 12 }}
+              />
+            </>
+          )}
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -116,8 +231,21 @@ export default function OrderDetailScreen() {
               </Text>
             ) : null}
             {order.eta ? <Text style={styles.metaLine}>ETA: {order.eta}</Text> : null}
+            {order.deliveryDateTime ? (
+              <Text style={styles.metaLine}>
+                Scheduled Delivery: {formatShortTime(order.deliveryDateTime)}
+              </Text>
+            ) : null}
+            {order.adminContactPhone ? (
+              <Text style={styles.metaLine}>Contact Shown: {order.adminContactPhone}</Text>
+            ) : null}
+            {order.needsManualRefund ? (
+              <Text style={styles.cancelText}>Manual refund review required</Text>
+            ) : null}
             {order.cancelReason ? (
-              <Text style={styles.cancelText}>Cancel reason: {order.cancelReason}</Text>
+              <Text style={styles.cancelText}>
+                {order.status === 'rejected' ? 'Reject reason' : 'Cancel reason'}: {order.cancelReason}
+              </Text>
             ) : null}
 
             {nextStatuses.length > 0 && (
@@ -125,15 +253,31 @@ export default function OrderDetailScreen() {
                 {nextStatuses.map((st) => (
                   <Button
                     key={st}
-                    title={`MARK ${ORDER_STATUS_LABELS[st]?.toUpperCase() || st.toUpperCase()}`}
+                    title={
+                      st === 'accepted'
+                        ? 'ACCEPT ORDER'
+                        : st === 'rejected'
+                        ? 'REJECT ORDER'
+                        : `MARK ${ORDER_STATUS_LABELS[st]?.toUpperCase() || st.toUpperCase()}`
+                    }
                     onPress={() => openStatusUpdate(st)}
-                    variant={st === 'cancelled' ? 'outline' : 'primary'}
+                    variant={st === 'cancelled' || st === 'rejected' ? 'outline' : 'primary'}
                     size="sm"
                     style={styles.statusBtn}
                   />
                 ))}
               </View>
             )}
+
+            <Button
+              title={openingPdf ? 'OPENING PDF...' : 'VIEW ORDER PDF'}
+              onPress={handleOpenPdf}
+              variant="outline"
+              size="sm"
+              loading={openingPdf}
+              disabled={openingPdf}
+              style={{ marginTop: 10 }}
+            />
           </Card>
 
           {/* Address */}
@@ -208,9 +352,32 @@ export default function OrderDetailScreen() {
       <BottomSheet
         visible={Boolean(targetStatus)}
         onClose={() => setTargetStatus(null)}
-        title={`Move to ${ORDER_STATUS_LABELS[targetStatus] || targetStatus}`}
+        title={
+          targetStatus === 'accepted'
+            ? 'Accept Order'
+            : targetStatus === 'rejected'
+            ? 'Reject Order'
+            : `Move to ${ORDER_STATUS_LABELS[targetStatus] || targetStatus}`
+        }
       >
         <View style={{ paddingBottom: 12 }}>
+          {targetStatus === 'accepted' && (
+            <>
+              <FormField
+                label="Delivery Date (YYYY-MM-DD, IST)"
+                value={deliveryDate}
+                onChangeText={setDeliveryDate}
+                placeholder="2026-12-31"
+              />
+              <FormField
+                label="Delivery Time (HH:MM, 24h IST)"
+                value={deliveryTime}
+                onChangeText={setDeliveryTime}
+                placeholder="17:00"
+              />
+            </>
+          )}
+
           {targetStatus === 'shipped' && (
             <>
               <FormField
@@ -234,21 +401,27 @@ export default function OrderDetailScreen() {
             </>
           )}
 
-          {targetStatus === 'cancelled' && (
+          {(targetStatus === 'cancelled' || targetStatus === 'rejected') && (
             <FormField
-              label="Cancel Reason"
+              label={targetStatus === 'rejected' ? 'Rejection Reason (Required)' : 'Cancel Reason'}
               value={cancelReason}
               onChangeText={setCancelReason}
-              placeholder="e.g. Customer requested cancellation"
+              placeholder={
+                targetStatus === 'rejected'
+                  ? 'e.g. Out of stock for selected size'
+                  : 'e.g. Customer requested cancellation'
+              }
             />
           )}
 
-          <FormField
-            label="Note (Optional)"
-            value={note}
-            onChangeText={setNote}
-            placeholder="Internal / timeline note"
-          />
+          {targetStatus !== 'rejected' && (
+            <FormField
+              label="Note (Optional)"
+              value={note}
+              onChangeText={setNote}
+              placeholder="Internal / timeline note"
+            />
+          )}
 
           <Button
             title={updating ? 'UPDATING...' : 'CONFIRM UPDATE'}

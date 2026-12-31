@@ -18,6 +18,12 @@ export function StatusBadge({ status, label, style, textStyle, onPress, accessib
       border = colors.blushBorder;
       displayText = label || 'NEW';
       break;
+    case 'accepted':
+      bg = colors.successBg;
+      text = colors.success;
+      border = colors.successBorder;
+      displayText = label || 'ACCEPTED';
+      break;
     case 'packed':
       bg = colors.amberTile;
       text = colors.warningText;

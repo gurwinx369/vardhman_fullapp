@@ -11,6 +11,10 @@ import {
   setSessionExpiredHandler,
 } from '@/services/api/client';
 import { ENDPOINTS } from '@/services/api/endpoints';
+import {
+  registerDevicePushToken,
+  unregisterDevicePushToken,
+} from '@/services/pushNotifications';
 
 const ALLOWED_PORTAL_ROLES = new Set(['admin', 'staff']);
 
@@ -70,6 +74,7 @@ export const useAuthStore = create((set) => {
           isLoading: false,
           authError: null,
         });
+        registerDevicePushToken();
       } catch (_) {
         await clearAuthTokens();
         set({
@@ -81,11 +86,11 @@ export const useAuthStore = create((set) => {
       }
     },
 
-    login: async (email, password) => {
+    login: async (identifier, password) => {
       set({ authError: null });
       if (USE_MOCK_DATA) {
         try {
-          const { user, token } = demoAuthService.loginWithCredentials(email, password);
+          const { user, token } = demoAuthService.loginWithCredentials(identifier, password);
           set({
             user,
             token,
@@ -103,7 +108,7 @@ export const useAuthStore = create((set) => {
 
       try {
         const res = await post(ENDPOINTS.AUTH_LOGIN, {
-          email: String(email || '').trim().toLowerCase(),
+          username: String(identifier || '').trim().toLowerCase(),
           password: String(password || ''),
         });
         const user = res?.user;
@@ -123,10 +128,11 @@ export const useAuthStore = create((set) => {
           isLoading: false,
           authError: null,
         });
+        registerDevicePushToken();
         return user;
       } catch (err) {
         await clearAuthTokens();
-        const message = err?.message || 'Invalid email or password.';
+        const message = err?.message || 'Invalid username or password.';
         set({ authError: message, isAuthenticated: false, user: null, token: null });
         throw err;
       }
@@ -149,6 +155,7 @@ export const useAuthStore = create((set) => {
 
     logout: async () => {
       if (!USE_MOCK_DATA) {
+        await unregisterDevicePushToken();
         try {
           const refreshToken = await getRefreshToken();
           await post(ENDPOINTS.AUTH_LOGOUT, refreshToken ? { refreshToken } : {});

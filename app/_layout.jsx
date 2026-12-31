@@ -14,6 +14,7 @@ import { PlayfairDisplay_700Bold } from '@expo-google-fonts/playfair-display';
 import { colors } from '@/theme';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useAppStore } from '@/store/useAppStore';
+import { attachPushNotificationTapListener } from '@/services/pushNotifications';
 
 export default function RootLayout() {
   const router = useRouter();
@@ -52,6 +53,13 @@ export default function RootLayout() {
       loadInitialData();
     }
   }, [authLoading, isAuthenticated, loadInitialData]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    return attachPushNotificationTapListener((route) => {
+      router.push(route);
+    });
+  }, [isAuthenticated, router]);
 
   if (!fontsLoaded || authLoading) {
     return (

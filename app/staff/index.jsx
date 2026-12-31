@@ -31,14 +31,21 @@ export default function StaffManagementScreen() {
   const fetchStaff = useAppStore((s) => s.fetchStaff);
   const inviteStaff = useAppStore((s) => s.inviteStaff);
   const updateStaff = useAppStore((s) => s.updateStaff);
+  const resetStaffPassword = useAppStore((s) => s.resetStaffPassword);
 
   const [refreshing, setRefreshing] = useState(false);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
+  const [inviteUsername, setInviteUsername] = useState('');
+  const [invitePassword, setInvitePassword] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('staff');
   const [inviting, setInviting] = useState(false);
+
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [resetting, setResetting] = useState(false);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -51,32 +58,76 @@ export default function StaffManagementScreen() {
       Alert.alert('Validation Error', 'Name must be at least 2 characters.');
       return;
     }
-    if (!inviteEmail.trim().includes('@')) {
+    const cleanUsername = inviteUsername.trim().toLowerCase();
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+
+    if (!USE_MOCK_DATA) {
+      if (!/^[a-z0-9._-]{3,32}$/.test(cleanUsername)) {
+        Alert.alert('Validation Error', 'Username must be 3-32 lowercase letters, numbers, ., _, or -.');
+        return;
+      }
+      if (!invitePassword && !cleanEmail) {
+        Alert.alert('Validation Error', 'Provide an initial password (min 10 chars).');
+        return;
+      }
+      if (invitePassword && invitePassword.length < 10) {
+        Alert.alert('Validation Error', 'Initial password must be at least 10 characters.');
+        return;
+      }
+    } else if (!cleanEmail.includes('@')) {
       Alert.alert('Validation Error', 'Enter a valid email address.');
       return;
     }
 
     setInviting(true);
     try {
-      await inviteStaff({
+      const payload = {
         name: inviteName.trim(),
-        email: inviteEmail.trim().toLowerCase(),
         role: inviteRole,
-      });
+      };
+      if (!USE_MOCK_DATA) {
+        payload.username = cleanUsername;
+        if (cleanEmail) payload.email = cleanEmail;
+        if (invitePassword) payload.password = invitePassword;
+      } else {
+        payload.email = cleanEmail;
+      }
+      await inviteStaff(payload);
       setInviteOpen(false);
       setInviteName('');
+      setInviteUsername('');
+      setInvitePassword('');
       setInviteEmail('');
       setInviteRole('staff');
       Alert.alert(
-        USE_MOCK_DATA ? 'Added' : 'Invited',
+        USE_MOCK_DATA ? 'Added' : 'Created',
         USE_MOCK_DATA
           ? 'Demo staff member added to in-memory team list.'
-          : 'Staff member invited via email.'
+          : 'Staff member created and ready to sign in with username & password.'
       );
     } catch (err) {
       Alert.alert('Invite Failed', err?.message || 'Could not add staff member.');
     } finally {
       setInviting(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async () => {
+    if (!resetTarget) return;
+    if (resetPasswordValue.length < 10) {
+      Alert.alert('Validation Error', 'New password must be at least 10 characters.');
+      return;
+    }
+    setResetting(true);
+    try {
+      await resetStaffPassword(resetTarget.id, resetPasswordValue);
+      setResetTarget(null);
+      setResetPasswordValue('');
+      Alert.alert('Password Reset', 'Password updated and all active sessions for this user were revoked.');
+    } catch (err) {
+      Alert.alert('Reset Failed', err?.message || 'Could not reset password.');
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -166,7 +217,9 @@ export default function StaffManagementScreen() {
                   <Text style={styles.name}>
                     {item.name} {isSelf ? '(You)' : ''}
                   </Text>
-                  <Text style={styles.email}>{item.email}</Text>
+                  <Text style={styles.email}>
+                    {item.username ? `@${item.username}` : ''}{item.username && item.email ? ' • ' : ''}{item.email || ''}
+                  </Text>
                 </View>
                 <StatusBadge
                   status={item.active ? 'active' : 'disabled'}
@@ -176,22 +229,35 @@ export default function StaffManagementScreen() {
 
               <View style={styles.bottomRow}>
                 <Text style={styles.roleText}>Role: {item.role.toUpperCase()}</Text>
-                {!isSelf && (
-                  <View style={styles.actions}>
+                <View style={styles.actions}>
+                  {!USE_MOCK_DATA && (
                     <Button
-                      title={item.role === 'admin' ? 'MAKE STAFF' : 'MAKE ADMIN'}
-                      onPress={() => handleToggleRole(item)}
+                      title="RESET PWD"
+                      onPress={() => {
+                        setResetTarget(item);
+                        setResetPasswordValue('');
+                      }}
                       variant="outline"
                       size="sm"
                     />
-                    <Button
-                      title={item.active ? 'DISABLE' : 'ENABLE'}
-                      onPress={() => handleToggleActive(item)}
-                      variant={item.active ? 'dark' : 'primary'}
-                      size="sm"
-                    />
-                  </View>
-                )}
+                  )}
+                  {!isSelf && (
+                    <>
+                      <Button
+                        title={item.role === 'admin' ? 'MAKE STAFF' : 'MAKE ADMIN'}
+                        onPress={() => handleToggleRole(item)}
+                        variant="outline"
+                        size="sm"
+                      />
+                      <Button
+                        title={item.active ? 'DISABLE' : 'ENABLE'}
+                        onPress={() => handleToggleActive(item)}
+                        variant={item.active ? 'dark' : 'primary'}
+                        size="sm"
+                      />
+                    </>
+                  )}
+                </View>
               </View>
             </View>
           );
@@ -227,14 +293,37 @@ export default function StaffManagementScreen() {
             placeholder="e.g. Rohan Joshi"
             required
           />
+          {!USE_MOCK_DATA && (
+            <>
+              <FormField
+                label="Username"
+                value={inviteUsername}
+                onChangeText={setInviteUsername}
+                placeholder="e.g. rohan.staff"
+                autoCapitalize="none"
+                autoCorrect={false}
+                required
+              />
+              <FormField
+                label="Initial Password (min 10 chars)"
+                value={invitePassword}
+                onChangeText={setInvitePassword}
+                placeholder="Set a strong password"
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                required
+              />
+            </>
+          )}
           <FormField
-            label="Email Address"
+            label={USE_MOCK_DATA ? 'Email Address' : 'Email Address (Optional)'}
             value={inviteEmail}
             onChangeText={setInviteEmail}
             placeholder={USE_MOCK_DATA ? 'rohan@vardhman.demo' : 'rohan@example.com'}
             keyboardType="email-address"
             autoCapitalize="none"
-            required
+            required={USE_MOCK_DATA}
           />
           <Text style={styles.subLabel}>Role</Text>
           <SegmentedControl
@@ -252,6 +341,32 @@ export default function StaffManagementScreen() {
             loading={inviting}
             disabled={inviting}
             style={{ marginTop: 16 }}
+          />
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={Boolean(resetTarget)}
+        onClose={() => setResetTarget(null)}
+        title={resetTarget ? `Reset Password — ${resetTarget.name}` : 'Reset Password'}
+      >
+        <View style={{ paddingBottom: 12 }}>
+          <FormField
+            label="New Password (min 10 chars)"
+            value={resetPasswordValue}
+            onChangeText={setResetPasswordValue}
+            placeholder="Enter new password"
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            required
+          />
+          <Button
+            title={resetting ? 'RESETTING...' : 'SET NEW PASSWORD'}
+            onPress={handleConfirmResetPassword}
+            loading={resetting}
+            disabled={resetting}
+            style={{ marginTop: 12 }}
           />
         </View>
       </BottomSheet>

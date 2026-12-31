@@ -2,6 +2,7 @@
   "expo": {
     "name": "Vardhman Admin",
     "slug": "vardhman-admin",
+    "owner": "sam_099",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -34,6 +35,7 @@
         }
       ],
       "expo-secure-store",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
@@ -42,6 +44,16 @@
         }
       ],
       "expo-status-bar"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "71974474-aab6-4323-929f-f207306fa70c"
+      }
+    }
   }
 }

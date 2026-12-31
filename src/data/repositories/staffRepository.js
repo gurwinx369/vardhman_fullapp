@@ -20,6 +20,10 @@ const remoteRepo = {
   async update(id, payload) {
     return patch(ENDPOINTS.STAFF_UPDATE(id), payload);
   },
+
+  async resetPassword(id, newPassword) {
+    return post(ENDPOINTS.STAFF_RESET_PASSWORD(id), { newPassword });
+  },
 };
 
 const mockRepo = {
@@ -29,6 +33,9 @@ const mockRepo = {
   },
   update: async () => {
     throw new Error('Staff update is handled in useAppStore during demo mode.');
+  },
+  resetPassword: async () => {
+    throw new Error('Password reset is handled in live backend mode.');
   },
 };
 

@@ -14,7 +14,7 @@
 
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { File, UploadType } from 'expo-file-system';
+import { File, Paths, UploadType } from 'expo-file-system';
 import { API_BASE_URL, REQUEST_TIMEOUT_MS } from '../../data/config';
 import { ENDPOINTS } from './endpoints';
 
@@ -312,8 +312,8 @@ export async function patch(path, body) {
   return request(path, { method: 'PATCH', body });
 }
 
-export async function del(path) {
-  return request(path, { method: 'DELETE' });
+export async function del(path, body) {
+  return request(path, body === undefined ? { method: 'DELETE' } : { method: 'DELETE', body });
 }
 
 function inferImageContentType(uri) {
@@ -461,4 +461,106 @@ export async function ensureUploadedImageUrls(uris, folder) {
     }
   }
   return results;
+}
+
+function sanitizePdfFilename(filename) {
+  const safe = String(filename || 'order.pdf')
+    .replace(/[^A-Za-z0-9._-]/g, '')
+    .slice(0, 100);
+  if (!safe) return 'order.pdf';
+  return safe.toLowerCase().endsWith('.pdf') ? safe : `${safe}.pdf`;
+}
+
+function isPdfMagicBytes(bytes) {
+  // "%PDF-" = 0x25 0x50 0x44 0x46 0x2D
+  return (
+    bytes &&
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  );
+}
+
+/**
+ * Downloads an authenticated PDF into app-private cache (never public storage,
+ * never query-string JWT), validates %PDF- magic bytes, and opens it via the
+ * native previewer. Refreshes tokens once on 401 before failing.
+ */
+export async function downloadAuthenticatedPdf({ path, filename, _retried = false }) {
+  if (Platform.OS === 'web') {
+    throw {
+      code: 'UNSUPPORTED_PLATFORM',
+      message: 'In-app PDF preview is supported on Android and iOS devices.',
+      status: 0,
+      details: null,
+    };
+  }
+
+  const token = await getAccessToken();
+  if (!token) {
+    if (onSessionExpired) onSessionExpired();
+    throw {
+      code: 'UNAUTHENTICATED',
+      message: 'Please sign in again to view the invoice PDF.',
+      status: 401,
+      details: null,
+    };
+  }
+
+  const safeName = sanitizePdfFilename(filename);
+  const url = `${buildBaseUrl()}${path}`;
+  const destination = new File(Paths.cache, safeName);
+
+  let downloaded;
+  try {
+    downloaded = await File.downloadFileAsync(url, destination, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/pdf',
+      },
+      idempotent: true,
+    });
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (!_retried && /\b401\b/.test(msg)) {
+      const refreshed = await tryRefreshTokensOnce();
+      if (refreshed) {
+        return downloadAuthenticatedPdf({ path, filename: safeName, _retried: true });
+      }
+      await clearAuthTokens();
+      if (onSessionExpired) onSessionExpired();
+    }
+    throw {
+      code: 'PDF_DOWNLOAD_FAILED',
+      message: msg || 'Could not download order PDF.',
+      status: /\b401\b/.test(msg) ? 401 : /\b404\b/.test(msg) ? 404 : 0,
+      details: null,
+    };
+  }
+
+  const bytes = new Uint8Array(await downloaded.arrayBuffer());
+  if (!isPdfMagicBytes(bytes)) {
+    throw {
+      code: 'INVALID_PDF',
+      message: 'Server response was not a valid PDF document.',
+      status: 0,
+      details: null,
+    };
+  }
+
+  const canOpen = await downloaded.canPreview({ mimeType: 'application/pdf' });
+  if (!canOpen) {
+    throw {
+      code: 'NO_PDF_VIEWER',
+      message: 'No PDF viewer app is installed on this device.',
+      status: 0,
+      details: null,
+    };
+  }
+
+  await downloaded.preview({ title: safeName, mimeType: 'application/pdf' });
+  return downloaded.uri;
 }
