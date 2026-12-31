@@ -5,9 +5,11 @@ import {
   FlatList,
   ScrollView,
   RefreshControl,
+  ActivityIndicator,
   Alert,
   StyleSheet,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '@/theme';
 import { AppHeader } from '@/components/layout';
 import {
@@ -32,12 +34,15 @@ const TABS = [
 ];
 
 export default function ExchangesScreen() {
+  const insets = useSafeAreaInsets();
   const exchanges = useAppStore((s) => s.exchanges);
   const allExchanges = useAppStore((s) => s.allExchanges);
+  const exchangesError = useAppStore((s) => s.exchangesError);
   const fetchExchanges = useAppStore((s) => s.fetchExchanges);
   const updateExchangeStatus = useAppStore((s) => s.updateExchangeStatus);
 
   const [activeStatus, setActiveStatus] = useState('all');
+  const [loadingList, setLoadingList] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const [actionTarget, setActionTarget] = useState(null);
@@ -46,9 +51,16 @@ export default function ExchangesScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
-    await fetchExchanges({
-      status: activeStatus !== 'all' ? activeStatus : undefined,
-    });
+    setLoadingList(true);
+    try {
+      await fetchExchanges({
+        status: activeStatus !== 'all' ? activeStatus : undefined,
+      });
+    } catch (_) {
+      // Displayed via exchangesError
+    } finally {
+      setLoadingList(false);
+    }
   }, [activeStatus, fetchExchanges]);
 
   useEffect(() => {
@@ -57,8 +69,13 @@ export default function ExchangesScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await load();
-    setRefreshing(false);
+    try {
+      await load();
+    } catch (err) {
+      Alert.alert('Refresh Failed', err?.message || 'Could not refresh exchanges.');
+    } finally {
+      setRefreshing(false);
+    }
   }, [load]);
 
   const openAction = (exchange, nextStatus) => {
@@ -101,10 +118,12 @@ export default function ExchangesScreen() {
           contentContainerStyle={styles.chipsScroll}
         >
           {TABS.map((t) => {
-            const count =
-              t.id === 'all'
+            const showCount = USE_MOCK_DATA || allExchanges.length > 0;
+            const count = showCount
+              ? t.id === 'all'
                 ? allExchanges.length
-                : allExchanges.filter((e) => e.status === t.id).length;
+                : allExchanges.filter((e) => e.status === t.id).length
+              : undefined;
             return (
               <Chip
                 key={t.id}
@@ -122,6 +141,7 @@ export default function ExchangesScreen() {
       <FlatList
         data={exchanges}
         keyExtractor={(item) => String(item.id)}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -130,7 +150,7 @@ export default function ExchangesScreen() {
             colors={[colors.primary]}
           />
         }
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         renderItem={({ item }) => {
           const nextStatuses = ALLOWED_EXCHANGE_NEXT[item.status] || [];
@@ -174,17 +194,34 @@ export default function ExchangesScreen() {
           );
         }}
         ListEmptyComponent={
-          <EmptyState
-            icon="swap-horiz"
-            title="No exchange requests"
-            subtitle={USE_MOCK_DATA ? 'No demo exchange requests match this filter.' : 'No exchange requests match this filter.'}
-          />
+          loadingList && exchanges.length === 0 ? (
+            <View style={{ paddingVertical: 48, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={colors.primary} />
+            </View>
+          ) : exchangesError && exchanges.length === 0 ? (
+            <EmptyState
+              icon="warning"
+              title="Could not load exchanges"
+              subtitle={exchangesError}
+              actionTitle="Retry"
+              onAction={onRefresh}
+            />
+          ) : (
+            <EmptyState
+              icon="swap-horiz"
+              title="No exchange requests"
+              subtitle={USE_MOCK_DATA ? 'No demo exchange requests match this filter.' : 'No exchange requests match this filter.'}
+            />
+          )
         }
       />
 
       <BottomSheet
         visible={Boolean(actionTarget)}
-        onClose={() => setActionTarget(null)}
+        onClose={() => {
+          if (!submitting) setActionTarget(null);
+        }}
+        dismissDisabled={submitting}
         title={
           actionTarget
             ? `Mark Exchange ${actionTarget.nextStatus.toUpperCase()}`
@@ -192,12 +229,23 @@ export default function ExchangesScreen() {
         }
       >
         <View style={{ paddingBottom: 12 }}>
+          {actionTarget?.exchange && (
+            <View style={{ marginBottom: 12 }}>
+              <Text style={styles.itemTitle}>
+                Order #{actionTarget.exchange.orderNumber} • {actionTarget.exchange.originalItemName}
+              </Text>
+              <Text style={styles.metaText}>
+                Size {actionTarget.exchange.originalSize} → Size {actionTarget.exchange.requestedSize} ({actionTarget.exchange.requestedColor}) • Qty {actionTarget.exchange.qty}
+              </Text>
+            </View>
+          )}
           <FormField
             label="Admin Note (Optional)"
             value={adminNote}
             onChangeText={setAdminNote}
             placeholder="e.g. Verified returned condition"
             multiline
+            numberOfLines={3}
           />
 
           {actionTarget?.nextStatus === 'completed' && (

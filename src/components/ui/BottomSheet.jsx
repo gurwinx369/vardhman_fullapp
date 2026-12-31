@@ -6,8 +6,11 @@ import {
   TouchableOpacity,
   TouchableWithoutFeedback,
   StyleSheet,
-  SafeAreaView,
+  KeyboardAvoidingView,
+  ScrollView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '@/theme';
 import { Icon } from './Icon';
 
@@ -17,49 +20,78 @@ export function BottomSheet({
   title,
   children,
   headerRight,
+  dismissDisabled = false,
 }) {
+  const insets = useSafeAreaInsets();
+  const handleClose = () => {
+    if (!dismissDisabled && onClose) onClose();
+  };
+
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.backdrop}>
-          <TouchableWithoutFeedback>
-            <View style={styles.sheetContainer}>
-              {/* Handle */}
-              <View style={styles.handleContainer}>
-                <View style={styles.handle} />
-              </View>
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoid}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <TouchableWithoutFeedback onPress={handleClose}>
+          <View style={styles.backdrop}>
+            <TouchableWithoutFeedback>
+              <View
+                style={[
+                  styles.sheetContainer,
+                  { paddingBottom: Math.max(insets.bottom, 20) },
+                ]}
+              >
+                {/* Handle */}
+                <View style={styles.handleContainer}>
+                  <View style={styles.handle} />
+                </View>
 
-              {/* Header */}
-              <View style={styles.header}>
-                <Text style={styles.title}>{title}</Text>
-                {headerRight || (
-                  <TouchableOpacity
-                    onPress={onClose}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    style={styles.closeBtn}
-                  >
-                    <Icon name="close" size={20} color={colors.secondary} />
-                  </TouchableOpacity>
-                )}
-              </View>
+                {/* Header */}
+                <View style={styles.header}>
+                  <Text style={styles.title}>{title}</Text>
+                  {headerRight || (
+                    <TouchableOpacity
+                      onPress={handleClose}
+                      disabled={dismissDisabled}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      style={styles.closeBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Close"
+                      accessibilityState={{ disabled: dismissDisabled }}
+                    >
+                      <Icon name="close" size={20} color={colors.secondary} />
+                    </TouchableOpacity>
+                  )}
+                </View>
 
-              {/* Body */}
-              <View style={styles.content}>{children}</View>
-              <SafeAreaView />
-            </View>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
+                {/* Body */}
+                <ScrollView
+                  style={styles.scroll}
+                  contentContainerStyle={styles.content}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                >
+                  {children}
+                </ScrollView>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardAvoid: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
@@ -99,6 +131,9 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     padding: 4,
+  },
+  scroll: {
+    flexGrow: 0,
   },
   content: {
     paddingTop: 16,

@@ -7,6 +7,8 @@ import { Button } from '@/components/ui';
 export function StickyActionBar({
   leftTitle = 'CANCEL',
   onLeftPress,
+  leftDisabled = false,
+  leftLoading = false,
   rightTitle = 'SAVE',
   onRightPress,
   rightLoading = false,
@@ -30,6 +32,8 @@ export function StickyActionBar({
             onPress={onLeftPress}
             variant="outline"
             size="lg"
+            loading={leftLoading}
+            disabled={leftDisabled}
             style={styles.leftButton}
           />
         )}

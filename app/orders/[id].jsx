@@ -3,11 +3,13 @@ import {
   View,
   Text,
   ScrollView,
+  RefreshControl,
   Alert,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts } from '@/theme';
 import { AppHeader } from '@/components/layout';
 import { Card, StatusBadge, Button, FormField, BottomSheet } from '@/components/ui';
@@ -20,6 +22,7 @@ import { formatINR, formatShortTime } from '@/utils/format';
 export default function OrderDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const insets = useSafeAreaInsets();
   const orderId = params.id ? String(params.id) : '';
   const autoOpenPdf = params.openPdf === '1';
 
@@ -36,14 +39,15 @@ export default function OrderDetailScreen() {
 
   const [fetchedOrder, setFetchedOrder] = useState(null);
   const [loadingOrder, setLoadingOrder] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const autoOpenedRef = useRef(false);
 
   const order = useMemo(() => {
-    if (cachedOrder) return cachedOrder;
     if (fetchedOrder && String(fetchedOrder.id) === orderId) {
       return { ...fetchedOrder, timeFormatted: formatShortTime(fetchedOrder.createdAt) };
     }
+    if (cachedOrder) return cachedOrder;
     return null;
   }, [cachedOrder, fetchedOrder, orderId]);
 
@@ -53,27 +57,34 @@ export default function OrderDetailScreen() {
     setLoadFailed(false);
   }, [orderId]);
 
-  useEffect(() => {
-    if (USE_MOCK_DATA || !orderId || cachedOrder) return undefined;
-    let active = true;
-    setLoadingOrder(true);
-    setLoadFailed(false);
-    fetchOrderById(orderId)
-      .then((res) => {
-        if (!active) return;
+  const loadOrder = useCallback(
+    async ({ isRefresh = false } = {}) => {
+      if (USE_MOCK_DATA || !orderId) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoadingOrder(true);
+      setLoadFailed(false);
+      try {
+        const res = await fetchOrderById(orderId);
         if (res) setFetchedOrder(res);
         else setLoadFailed(true);
-      })
-      .catch(() => {
-        if (active) setLoadFailed(true);
-      })
-      .finally(() => {
-        if (active) setLoadingOrder(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [orderId, cachedOrder, fetchOrderById]);
+      } catch (_) {
+        if (!cachedOrder) setLoadFailed(true);
+        else if (isRefresh) {
+          Alert.alert('Refresh Failed', 'Could not refresh order details.');
+        }
+      } finally {
+        if (isRefresh) setRefreshing(false);
+        else setLoadingOrder(false);
+      }
+    },
+    [orderId, fetchOrderById, cachedOrder]
+  );
+
+  useEffect(() => {
+    if (USE_MOCK_DATA || !orderId) return;
+    loadOrder({ isRefresh: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId]);
 
   const [targetStatus, setTargetStatus] = useState(null);
   const [courier, setCourier] = useState('');
@@ -83,6 +94,7 @@ export default function OrderDetailScreen() {
   const [cancelReason, setCancelReason] = useState('');
   const [deliveryDate, setDeliveryDate] = useState('');
   const [deliveryTime, setDeliveryTime] = useState('17:00');
+  const [sheetError, setSheetError] = useState('');
   const [updating, setUpdating] = useState(false);
   const [openingPdf, setOpeningPdf] = useState(false);
 
@@ -112,9 +124,13 @@ export default function OrderDetailScreen() {
     setEta(order?.eta || '');
     setNote('');
     setCancelReason('');
-    if (nextStatus === 'accepted' && !deliveryDate) {
+    setSheetError('');
+    if (nextStatus === 'accepted') {
       const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
       setDeliveryDate(tomorrow.toISOString().slice(0, 10));
+      setDeliveryTime('17:00');
+    } else {
+      setDeliveryDate('');
       setDeliveryTime('17:00');
     }
   };
@@ -122,31 +138,36 @@ export default function OrderDetailScreen() {
   const handleConfirmStatus = async () => {
     if (!order || !targetStatus) return;
 
+    setSheetError('');
+    if (targetStatus === 'accepted' && !USE_MOCK_DATA) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate.trim()) || !/^\d{2}:\d{2}$/.test(deliveryTime.trim())) {
+        setSheetError('Use YYYY-MM-DD for date and HH:MM (24-hour IST) for time.');
+        return;
+      }
+      const parsedDate = new Date(`${deliveryDate.trim()}T${deliveryTime.trim()}:00+05:30`);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
+        setSheetError('Delivery date & time must be in the future.');
+        return;
+      }
+    } else if (targetStatus === 'rejected') {
+      if (cancelReason.trim().length < 3) {
+        setSheetError('Enter a rejection reason (at least 3 characters).');
+        return;
+      }
+    }
+
     setUpdating(true);
     try {
       let updated;
       if (targetStatus === 'accepted') {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate.trim()) || !/^\d{2}:\d{2}$/.test(deliveryTime.trim())) {
-          Alert.alert('Invalid Date/Time', 'Use YYYY-MM-DD for date and HH:MM (24-hour IST) for time.');
-          setUpdating(false);
-          return;
-        }
-        const parsedDate = new Date(`${deliveryDate.trim()}T${deliveryTime.trim()}:00+05:30`);
-        if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
-          Alert.alert('Invalid Date/Time', 'Delivery date & time must be in the future.');
-          setUpdating(false);
-          return;
-        }
+        const parsedDate = !USE_MOCK_DATA
+          ? new Date(`${deliveryDate.trim()}T${deliveryTime.trim()}:00+05:30`)
+          : new Date(Date.now() + 24 * 60 * 60 * 1000);
         updated = await acceptOrder(order.id, {
           deliveryDateTime: parsedDate.toISOString(),
           ...(note.trim() ? { note: note.trim() } : {}),
         });
       } else if (targetStatus === 'rejected') {
-        if (cancelReason.trim().length < 3) {
-          Alert.alert('Reason Required', 'Enter a rejection reason (at least 3 characters).');
-          setUpdating(false);
-          return;
-        }
         updated = await rejectOrder(order.id, { reason: cancelReason.trim() });
       } else {
         const payload = { status: targetStatus };
@@ -160,13 +181,14 @@ export default function OrderDetailScreen() {
         updated = await updateOrderStatus(order.id, payload);
       }
 
+      setFetchedOrder(updated);
       setTargetStatus(null);
       Alert.alert(
         'Status Updated',
         `Order #${updated.number} moved to ${ORDER_STATUS_LABELS[updated.status] || updated.status}.`
       );
     } catch (err) {
-      Alert.alert('Update Failed', err?.message || 'Could not update order status.');
+      setSheetError(err?.message || 'Could not update order status.');
     } finally {
       setUpdating(false);
     }
@@ -198,18 +220,48 @@ export default function OrderDetailScreen() {
             </>
           ) : (
             <>
-              <Text style={styles.errorText}>{USE_MOCK_DATA ? 'Demo order not found.' : 'Order not found.'}</Text>
+              <Text style={styles.errorText}>
+                {loadFailed
+                  ? 'Could not load order details.'
+                  : USE_MOCK_DATA
+                    ? 'Demo order not found.'
+                    : 'Order not found.'}
+              </Text>
+              {loadFailed && !USE_MOCK_DATA && (
+                <Button
+                  title="RETRY"
+                  onPress={() => loadOrder({ isRefresh: false })}
+                  size="sm"
+                  style={{ marginTop: 12 }}
+                />
+              )}
               <Button
                 title="BACK TO ORDERS"
                 onPress={() => router.replace('/orders')}
+                variant={loadFailed && !USE_MOCK_DATA ? 'outline' : 'primary'}
                 size="sm"
-                style={{ marginTop: 12 }}
+                style={{ marginTop: 8 }}
               />
             </>
           )}
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 16) + 24 },
+          ]}
+          refreshControl={
+            !USE_MOCK_DATA ? (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => loadOrder({ isRefresh: true })}
+                tintColor={colors.primary}
+                colors={[colors.primary]}
+              />
+            ) : undefined
+          }
+        >
           {/* Summary */}
           <Card style={styles.card}>
             <View style={styles.rowBetween}>
@@ -351,7 +403,10 @@ export default function OrderDetailScreen() {
 
       <BottomSheet
         visible={Boolean(targetStatus)}
-        onClose={() => setTargetStatus(null)}
+        onClose={() => {
+          if (!updating) setTargetStatus(null);
+        }}
+        dismissDisabled={updating}
         title={
           targetStatus === 'accepted'
             ? 'Accept Order'
@@ -361,18 +416,34 @@ export default function OrderDetailScreen() {
         }
       >
         <View style={{ paddingBottom: 12 }}>
-          {targetStatus === 'accepted' && (
+          {sheetError ? (
+            <Text style={[styles.cancelText, { marginTop: 0, marginBottom: 10 }]}>
+              {sheetError}
+            </Text>
+          ) : null}
+
+          {targetStatus === 'accepted' && !USE_MOCK_DATA && (
             <>
               <FormField
                 label="Delivery Date (YYYY-MM-DD, IST)"
                 value={deliveryDate}
-                onChangeText={setDeliveryDate}
+                onChangeText={(v) => {
+                  setDeliveryDate(v);
+                  if (sheetError) setSheetError('');
+                }}
+                keyboardType="numbers-and-punctuation"
+                maxLength={10}
                 placeholder="2026-12-31"
               />
               <FormField
                 label="Delivery Time (HH:MM, 24h IST)"
                 value={deliveryTime}
-                onChangeText={setDeliveryTime}
+                onChangeText={(v) => {
+                  setDeliveryTime(v);
+                  if (sheetError) setSheetError('');
+                }}
+                keyboardType="numbers-and-punctuation"
+                maxLength={5}
                 placeholder="17:00"
               />
             </>
@@ -424,7 +495,22 @@ export default function OrderDetailScreen() {
           )}
 
           <Button
-            title={updating ? 'UPDATING...' : 'CONFIRM UPDATE'}
+            title={
+              updating
+                ? 'UPDATING...'
+                : targetStatus === 'rejected'
+                  ? 'CONFIRM REJECT'
+                  : targetStatus === 'cancelled'
+                    ? 'CONFIRM CANCEL'
+                    : targetStatus === 'accepted'
+                      ? 'CONFIRM ACCEPT'
+                      : 'CONFIRM UPDATE'
+            }
+            variant={
+              targetStatus === 'rejected' || targetStatus === 'cancelled'
+                ? 'danger'
+                : 'primary'
+            }
             onPress={handleConfirmStatus}
             loading={updating}
             disabled={updating}

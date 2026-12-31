@@ -6,6 +6,8 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
+  ActivityIndicator,
+  Alert,
   StyleSheet,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -23,6 +25,8 @@ export function SchoolsScreen() {
   const insets = useSafeAreaInsets();
   const fabBottom = getTabBarBottomClearance(insets.bottom);
   const schools = useAppStore((s) => s.schools);
+  const loading = useAppStore((s) => s.loading);
+  const schoolsError = useAppStore((s) => s.schoolsError);
   const fetchSchools = useAppStore((s) => s.fetchSchools);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -31,8 +35,13 @@ export function SchoolsScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchSchools();
-    setRefreshing(false);
+    try {
+      await fetchSchools();
+    } catch (err) {
+      Alert.alert('Refresh Failed', err?.message || 'Could not refresh schools.');
+    } finally {
+      setRefreshing(false);
+    }
   }, [fetchSchools]);
 
   const filteredSchools = useMemo(() => {
@@ -104,6 +113,8 @@ export function SchoolsScreen() {
       <FlatList
         data={filteredSchools}
         keyExtractor={(item) => String(item.id)}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -127,26 +138,40 @@ export function SchoolsScreen() {
         ListHeaderComponent={() => <View style={styles.listTopPad} />}
         ListFooterComponent={() => <View style={styles.listBottomPad} />}
         ListEmptyComponent={
-          <EmptyState
-            icon="school"
-            title="No schools found"
-            subtitle={
-              searchQuery || selectedBoard !== 'All boards'
-                ? 'Try clearing filters or search terms.'
-                : 'Tap ADD SCHOOL to add your first partner school.'
-            }
-            actionTitle={
-              searchQuery || selectedBoard !== 'All boards' ? 'Reset Search' : 'Add School'
-            }
-            onAction={() => {
-              if (searchQuery || selectedBoard !== 'All boards') {
-                setSearchQuery('');
-                setSelectedBoard('All boards');
-              } else {
-                router.push('/schools/new');
+          loading && schools.length === 0 ? (
+            <View style={{ paddingVertical: 48, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={colors.primary} />
+            </View>
+          ) : schoolsError && schools.length === 0 ? (
+            <EmptyState
+              icon="warning"
+              title="Could not load schools"
+              subtitle={schoolsError}
+              actionTitle="Retry"
+              onAction={onRefresh}
+            />
+          ) : (
+            <EmptyState
+              icon="school"
+              title="No schools found"
+              subtitle={
+                searchQuery || selectedBoard !== 'All boards'
+                  ? 'Try clearing filters or search terms.'
+                  : 'Tap ADD SCHOOL to add your first partner school.'
               }
-            }}
-          />
+              actionTitle={
+                searchQuery || selectedBoard !== 'All boards' ? 'Reset Search' : 'Add School'
+              }
+              onAction={() => {
+                if (searchQuery || selectedBoard !== 'All boards') {
+                  setSearchQuery('');
+                  setSelectedBoard('All boards');
+                } else {
+                  router.push('/schools/new');
+                }
+              }}
+            />
+          )
         }
         contentContainerStyle={[styles.listContent, { paddingBottom: fabBottom + 64 }]}
       />
@@ -155,6 +180,8 @@ export function SchoolsScreen() {
         style={[styles.fab, { bottom: fabBottom }]}
         onPress={() => router.push('/schools/new')}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Add school"
       >
         <Icon name="add" size={20} color="#FFFFFF" />
         <Text style={styles.fabText}>ADD SCHOOL</Text>

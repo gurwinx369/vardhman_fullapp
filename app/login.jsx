@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -25,6 +25,7 @@ export default function LoginScreen() {
   const authError = useAuthStore((s) => s.authError);
   const clearError = useAuthStore((s) => s.clearError);
 
+  const passwordRef = useRef(null);
   const [email, setEmail] = useState(USE_MOCK_DATA ? DEMO_USERS.admin.email : '');
   const [password, setPassword] = useState(USE_MOCK_DATA ? 'demo1234' : '');
   const [showPassword, setShowPassword] = useState(false);
@@ -64,16 +65,24 @@ export default function LoginScreen() {
   };
 
   const handleQuickRole = async (role) => {
+    if (submitting) return;
     setLocalError('');
     clearError();
-    await loginAsDemo(role);
-    router.replace('/(tabs)');
+    setSubmitting(true);
+    try {
+      await loginAsDemo(role);
+      router.replace('/(tabs)');
+    } catch (err) {
+      setLocalError(err?.message || 'Unable to sign in.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
         <ScrollView
@@ -125,22 +134,32 @@ export default function LoginScreen() {
               keyboardType={USE_MOCK_DATA ? 'email-address' : 'default'}
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete={USE_MOCK_DATA ? 'email' : 'username'}
+              textContentType={USE_MOCK_DATA ? 'emailAddress' : 'username'}
+              returnKeyType="next"
+              onSubmitEditing={() => passwordRef.current?.focus()}
               required
             />
 
             <FormField
+              ref={passwordRef}
               label="Password"
               value={password}
               onChangeText={(v) => {
                 setPassword(v);
                 if (localError) setLocalError('');
               }}
-              placeholder="Enter any 4+ chars"
+              placeholder={USE_MOCK_DATA ? 'Enter any 4+ chars' : 'Enter your password'}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={handleLogin}
               required
               onRightIconPress={() => setShowPassword((prev) => !prev)}
+              rightIconAccessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
               rightIcon={
                 <Icon
                   name={showPassword ? 'visibility-off' : 'visibility'}
@@ -170,6 +189,7 @@ export default function LoginScreen() {
                   <Button
                     title="DEMO ADMIN"
                     onPress={() => handleQuickRole('admin')}
+                    disabled={submitting}
                     variant="dark"
                     size="md"
                     style={styles.roleBtn}
@@ -177,6 +197,7 @@ export default function LoginScreen() {
                   <Button
                     title="DEMO STAFF"
                     onPress={() => handleQuickRole('staff')}
+                    disabled={submitting}
                     variant="outline"
                     size="md"
                     style={styles.roleBtn}

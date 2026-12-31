@@ -4,11 +4,12 @@ import { colors, fonts } from '@/theme';
 import { StatusBadge, Icon } from '@/components/ui';
 import { ProductThumb } from './ProductThumb';
 import { formatINR } from '@/utils/format';
+import { LOW_STOCK_THRESHOLD } from '@/constants';
 
 export function ProductRow({ product, onPress }) {
   const totalStock = product.totalStock ?? product.sizes?.reduce((sum, s) => sum + (Number(s.stock) || 0), 0) ?? 0;
   const isOutOfStock = totalStock === 0;
-  const isLowStock = totalStock > 0 && totalStock <= 10;
+  const isLowStock = totalStock > 0 && totalStock <= LOW_STOCK_THRESHOLD;
 
   return (
     <TouchableOpacity

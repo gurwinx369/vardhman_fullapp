@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,10 +6,11 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, useNavigation } from 'expo-router';
 import { colors, fonts, radii } from '@/theme';
 import { AppHeader, StickyActionBar } from '@/components/layout';
 import {
@@ -19,6 +20,7 @@ import {
   Chip,
   Toggle,
   BottomSheet,
+  Button,
   Icon,
 } from '@/components/ui';
 import { SizeStockTable } from '@/components/products/SizeStockTable';
@@ -73,8 +75,8 @@ function validateProductData({ name, sellingPrice, mrp, description, sizes }) {
     }
     seenKeys.add(key);
 
-    const stockNum = Number(s.stock);
-    if (Number.isNaN(stockNum) || stockNum < 0 || !Number.isInteger(stockNum)) {
+    const stockStr = String(s.stock ?? '').trim();
+    if (!/^\d+$/.test(stockStr)) {
       return `Stock for size "${sizeLabel}" must be a whole number >= 0.`;
     }
   }
@@ -84,11 +86,14 @@ function validateProductData({ name, sellingPrice, mrp, description, sizes }) {
 
 export default function AddProductScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const params = useLocalSearchParams();
   const editId = params.editId ? String(params.editId) : null;
 
   const schools = useAppStore((s) => s.schools);
   const products = useAppStore((s) => s.products);
+  const loadingStore = useAppStore((s) => s.loading);
+  const fetchProducts = useAppStore((s) => s.fetchProducts);
   const addProduct = useAppStore((s) => s.addProduct);
   const updateProduct = useAppStore((s) => s.updateProduct);
   const deleteProduct = useAppStore((s) => s.deleteProduct);
@@ -97,6 +102,29 @@ export default function AddProductScreen() {
     () => (editId ? products.find((p) => String(p.id) === editId) : null),
     [editId, products]
   );
+
+  const [fetchingMissing, setFetchingMissing] = useState(false);
+  const [missingTried, setMissingTried] = useState(false);
+  const hydratedIdRef = useRef(existingProduct ? String(existingProduct.id) : null);
+  const skipDirtyCheckRef = useRef(false);
+  const classesTouchedRef = useRef(Boolean(existingProduct));
+
+  useEffect(() => {
+    if (!editId || existingProduct || USE_MOCK_DATA || missingTried) return;
+    let active = true;
+    setFetchingMissing(true);
+    fetchProducts()
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setFetchingMissing(false);
+          setMissingTried(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [editId, existingProduct, missingTried, fetchProducts]);
 
   const [photos, setPhotos] = useState(
     existingProduct?.photos ? [...existingProduct.photos] : []
@@ -134,9 +162,123 @@ export default function AddProductScreen() {
     existingProduct ? Boolean(existingProduct.draft) : false
   );
 
+  // Sync form fields once a cold-loaded editId arrives
+  useEffect(() => {
+    if (!existingProduct || hydratedIdRef.current === String(existingProduct.id)) return;
+    hydratedIdRef.current = String(existingProduct.id);
+    classesTouchedRef.current = true;
+    setPhotos(existingProduct.photos ? [...existingProduct.photos] : []);
+    setSchoolId(existingProduct.schoolId || '');
+    setSelectedClasses(existingProduct.classes ? [...existingProduct.classes] : []);
+    setName(existingProduct.name || '');
+    setCategory(existingProduct.category || 'shirts');
+    setGender(existingProduct.gender || 'Unisex');
+    setDescription(existingProduct.description || '');
+    setSellingPrice(String(existingProduct.sellingPrice ?? existingProduct.price ?? ''));
+    setMrp(String(existingProduct.mrp ?? ''));
+    setSizes(
+      existingProduct.sizes?.length > 0
+        ? existingProduct.sizes.map((s) => ({
+            variantId: s.variantId || null,
+            size: String(s.size ?? ''),
+            color: s.color || 'Default',
+            stock: String(s.stock ?? 0),
+          }))
+        : [{ variantId: null, size: '28', color: 'Default', stock: '10' }]
+    );
+    setIncludeInSet(Boolean(existingProduct.isSetItem));
+    setIsDraft(Boolean(existingProduct.draft));
+  }, [existingProduct]);
+
+  const initialSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        photos: existingProduct?.photos || [],
+        schoolId: existingProduct ? existingProduct.schoolId || '' : '',
+        selectedClasses: existingProduct?.classes || ['Class 1', 'Class 2', 'Class 3'],
+        name: existingProduct?.name || '',
+        category: existingProduct?.category || 'shirts',
+        gender: existingProduct?.gender || 'Unisex',
+        description: existingProduct?.description || '',
+        sellingPrice: existingProduct
+          ? String(existingProduct.sellingPrice ?? existingProduct.price ?? '')
+          : '',
+        mrp: existingProduct ? String(existingProduct.mrp ?? '') : '',
+        sizes:
+          existingProduct?.sizes?.length > 0
+            ? existingProduct.sizes.map((s) => ({
+                variantId: s.variantId || null,
+                size: String(s.size ?? ''),
+                color: s.color || 'Default',
+                stock: String(s.stock ?? 0),
+              }))
+            : [{ variantId: null, size: '28', color: 'Default', stock: '10' }],
+        includeInSet: Boolean(existingProduct?.isSetItem),
+        isDraft: Boolean(existingProduct?.draft),
+      }),
+    [existingProduct]
+  );
+
+  const isDirty = useMemo(() => {
+    if (editId && !existingProduct) return false;
+    return (
+      JSON.stringify({
+        photos,
+        schoolId,
+        selectedClasses,
+        name,
+        category,
+        gender,
+        description,
+        sellingPrice,
+        mrp,
+        sizes,
+        includeInSet,
+        isDraft,
+      }) !== initialSnapshot
+    );
+  }, [
+    editId,
+    existingProduct,
+    photos,
+    schoolId,
+    selectedClasses,
+    name,
+    category,
+    gender,
+    description,
+    sellingPrice,
+    mrp,
+    sizes,
+    includeInSet,
+    isDraft,
+    initialSnapshot,
+  ]);
+
   const [schoolSheetVisible, setSchoolSheetVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const isBusy = isSubmitting || isDeleting;
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
+      if (!isDirty || skipDirtyCheckRef.current || isBusy) return;
+      e.preventDefault();
+      Alert.alert(
+        'Discard Changes?',
+        'You have unsaved changes to this product. Leave without saving?',
+        [
+          { text: 'Keep Editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => navigation.dispatch(e.data.action),
+          },
+        ]
+      );
+    });
+    return unsubscribe;
+  }, [navigation, isDirty, isBusy]);
 
   const selectedSchool = useMemo(
     () => (schoolId ? schools.find((s) => String(s.id) === String(schoolId)) : null),
@@ -182,11 +324,13 @@ export default function AddProductScreen() {
     try {
       if (existingProduct) {
         await updateProduct(existingProduct.id, payload);
+        skipDirtyCheckRef.current = true;
         Alert.alert('Updated', USE_MOCK_DATA ? 'Product updated in demo catalog.' : 'Product updated successfully.', [
           { text: 'OK', onPress: () => router.back() },
         ]);
       } else {
         await addProduct(payload);
+        skipDirtyCheckRef.current = true;
         Alert.alert(
           'Saved',
           payload.draft
@@ -216,6 +360,7 @@ export default function AddProductScreen() {
           setIsDeleting(true);
           try {
             await deleteProduct(existingProduct.id);
+            skipDirtyCheckRef.current = true;
             router.back();
           } catch (err) {
             Alert.alert('Delete Failed', err?.message || 'Could not delete product.');
@@ -227,9 +372,34 @@ export default function AddProductScreen() {
     ]);
   };
 
+  if (editId && !existingProduct) {
+    return (
+      <View style={styles.screen}>
+        <AppHeader
+          title="Edit Product"
+          subtitle={fetchingMissing || loadingStore ? 'Loading...' : 'Not found'}
+          showBack
+        />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }}>
+          {fetchingMissing || loadingStore ? (
+            <ActivityIndicator size="large" color={colors.primary} />
+          ) : (
+            <>
+              <Text style={styles.cardHeader}>Product not found</Text>
+              <Text style={styles.helperText}>
+                This item may have been deleted or could not be loaded.
+              </Text>
+              <Button title="BACK TO PRODUCTS" onPress={() => router.back()} size="sm" />
+            </>
+          )}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.screen}
     >
       <AppHeader
@@ -242,8 +412,19 @@ export default function AddProductScreen() {
         showBack
         rightActions={
           existingProduct ? (
-            <TouchableOpacity onPress={handleDelete} disabled={isDeleting}>
-              <Icon name="delete" size={20} color={colors.error} />
+            <TouchableOpacity
+              onPress={handleDelete}
+              disabled={isBusy}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Delete product"
+              accessibilityState={{ disabled: isBusy }}
+            >
+              {isDeleting ? (
+                <ActivityIndicator size="small" color={colors.error} />
+              ) : (
+                <Icon name="delete" size={20} color={colors.error} />
+              )}
             </TouchableOpacity>
           ) : null
         }
@@ -252,6 +433,7 @@ export default function AddProductScreen() {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <Card style={styles.formCard}>
@@ -272,7 +454,10 @@ export default function AddProductScreen() {
           <Text style={styles.subLabel}>Applies to classes</Text>
           <ClassChipGrid
             selectedClasses={selectedClasses}
-            onChangeClasses={setSelectedClasses}
+            onChangeClasses={(next) => {
+              classesTouchedRef.current = true;
+              setSelectedClasses(next);
+            }}
             availableClasses={availableClasses}
             showPresets={false}
           />
@@ -368,6 +553,7 @@ export default function AddProductScreen() {
       <StickyActionBar
         leftTitle={isDraft ? 'PUBLISH NOW' : 'SAVE DRAFT'}
         onLeftPress={() => handleSave(isDraft ? false : true)}
+        leftDisabled={isBusy}
         rightTitle={
           isDraft
             ? (existingProduct ? 'UPDATE DRAFT' : 'SAVE AS DRAFT')
@@ -375,6 +561,7 @@ export default function AddProductScreen() {
         }
         onRightPress={() => handleSave(null)}
         rightLoading={isSubmitting}
+        rightDisabled={isBusy}
       />
 
       <BottomSheet
@@ -406,7 +593,7 @@ export default function AddProductScreen() {
                 key={school.id}
                 onPress={() => {
                   setSchoolId(String(school.id));
-                  if (school.classes?.length > 0) {
+                  if (school.classes?.length > 0 && (!classesTouchedRef.current || selectedClasses.length === 0)) {
                     setSelectedClasses(school.classes);
                   }
                   setSchoolSheetVisible(false);

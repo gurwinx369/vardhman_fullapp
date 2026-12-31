@@ -20,6 +20,9 @@ export function Chip({
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
+      hitSlop={size === 'sm' ? { top: 8, bottom: 8 } : undefined}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
       style={[
         styles.chip,
         size === 'sm' ? styles.chipSm : styles.chipMd,

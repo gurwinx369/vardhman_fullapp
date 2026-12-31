@@ -41,9 +41,10 @@ export function Button({
       onPress={onPress}
       disabled={disabled || loading}
       activeOpacity={activeOpacity}
+      hitSlop={size === 'sm' ? { top: 6, bottom: 6 } : undefined}
       style={containerStyles}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled: disabled || loading }}
     >
       {loading ? (
         <ActivityIndicator size="small" color={spinnerColor} />

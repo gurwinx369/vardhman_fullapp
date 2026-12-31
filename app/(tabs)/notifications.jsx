@@ -5,6 +5,8 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
+  ActivityIndicator,
+  Alert,
   StyleSheet,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -28,25 +30,49 @@ export function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const bottomClearance = getTabBarBottomClearance(insets.bottom);
   const notifications = useAppStore((s) => s.notifications);
+  const alertsError = useAppStore((s) => s.alertsError);
+  const loading = useAppStore((s) => s.loading);
   const markAsRead = useAppStore((s) => s.markNotificationAsRead);
   const markAllAsRead = useAppStore((s) => s.markAllNotificationsAsRead);
-  const loadInitialData = useAppStore((s) => s.loadInitialData);
+  const fetchNotifications = useAppStore((s) => s.fetchNotifications);
 
   const [activeFilter, setActiveFilter] = useState('all');
   const [refreshing, setRefreshing] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const unreadCount = useAppStore((s) => s.getUnreadCount());
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadInitialData();
-    setRefreshing(false);
-  }, [loadInitialData]);
+    try {
+      await fetchNotifications();
+    } catch (err) {
+      Alert.alert('Refresh Failed', err?.message || 'Could not refresh alerts.');
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchNotifications]);
 
   const handleOpenNotification = async (item) => {
-    await markAsRead(item.id);
+    try {
+      await markAsRead(item.id);
+    } catch (_) {
+      // Non-blocking: still open the target screen even if marking read fails
+    }
     if (item.targetRoute) {
       router.push(item.targetRoute);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (allRead || markingAll) return;
+    setMarkingAll(true);
+    try {
+      await markAllAsRead();
+    } catch (err) {
+      Alert.alert('Update Failed', err?.message || 'Could not mark all alerts read.');
+    } finally {
+      setMarkingAll(false);
     }
   };
 
@@ -96,13 +122,20 @@ export function NotificationsScreen() {
           </Text>
         </View>
         <TouchableOpacity
-          onPress={markAllAsRead}
-          disabled={allRead}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          onPress={handleMarkAllRead}
+          disabled={allRead || markingAll}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           activeOpacity={0.6}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: allRead || markingAll }}
         >
-          <Text style={[styles.markAllText, allRead && styles.markAllTextDisabled]}>
-            Mark all read
+          <Text
+            style={[
+              styles.markAllText,
+              (allRead || markingAll) && styles.markAllTextDisabled,
+            ]}
+          >
+            {markingAll ? 'Marking...' : 'Mark all read'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -151,7 +184,19 @@ export function NotificationsScreen() {
           />
         }
       >
-        {filtered.length === 0 ? (
+        {loading && filtered.length === 0 ? (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator size="large" color={colors.primary} />
+          </View>
+        ) : alertsError && filtered.length === 0 ? (
+          <EmptyState
+            icon="warning"
+            title="Could not load alerts"
+            subtitle={alertsError}
+            actionTitle="Retry"
+            onAction={onRefresh}
+          />
+        ) : filtered.length === 0 ? (
           <EmptyState
             icon="notifications-none"
             title="No alerts in this filter"
@@ -160,6 +205,8 @@ export function NotificationsScreen() {
                 ? 'Try switching filters or interact with orders and stock to generate demo alerts.'
                 : 'No alerts match this filter right now.'
             }
+            actionTitle={activeFilter !== 'all' ? 'Show All Alerts' : undefined}
+            onAction={activeFilter !== 'all' ? () => setActiveFilter('all') : undefined}
           />
         ) : (
           <>
@@ -314,6 +361,11 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: 36,
+  },
+  loadingBox: {
+    paddingVertical: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   section: {
     marginTop: 14,

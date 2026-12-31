@@ -202,8 +202,9 @@ export const useAppStore = create((set, get) => ({
         lastSyncedAt: new Date().toISOString(),
       });
       return summary;
-    } catch (_) {
-      return get().dashboardSummary;
+    } catch (err) {
+      set({ initError: err?.message || 'Failed to refresh dashboard.' });
+      throw err;
     }
   },
 
@@ -692,6 +693,12 @@ export const useAppStore = create((set, get) => ({
   },
 
   acceptOrder: async (id, payload) => {
+    if (USE_MOCK_DATA) {
+      return get().updateOrderStatus(id, {
+        status: 'accepted',
+        note: payload?.note || 'Order accepted (demo)',
+      });
+    }
     const updated = await ordersRepository.acceptOrder(id, payload);
     set((s) => ({
       allOrders: s.allOrders.map((o) => (String(o.id) === String(id) ? updated : o)),
@@ -703,6 +710,13 @@ export const useAppStore = create((set, get) => ({
   },
 
   rejectOrder: async (id, payload) => {
+    if (USE_MOCK_DATA) {
+      return get().updateOrderStatus(id, {
+        status: 'rejected',
+        cancelReason: payload?.reason || 'Rejected (demo)',
+        note: payload?.reason || 'Order rejected (demo)',
+      });
+    }
     const updated = await ordersRepository.rejectOrder(id, payload);
     set((s) => ({
       allOrders: s.allOrders.map((o) => (String(o.id) === String(id) ? updated : o)),

@@ -37,14 +37,20 @@ export function PartnerSchoolsCard({ schools = [] }) {
         <Text style={styles.title}>Partner Schools ({schools.length} Active)</Text>
         <TouchableOpacity
           onPress={() => router.push('/schools/new')}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Add school"
         >
           <Text style={styles.addSchoolBtn}>+ ADD SCHOOL</Text>
         </TouchableOpacity>
       </View>
 
       <View style={styles.list}>
-        {schools.map((school, index) => {
+        {schools.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>No partner schools yet.</Text>
+          </View>
+        ) : schools.map((school, index) => {
           const isLast = index === schools.length - 1;
           return (
             <TouchableOpacity
@@ -109,6 +115,16 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingHorizontal: 16,
+  },
+  emptyBox: {
+    paddingVertical: 20,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.muted,
+    textAlign: 'center',
   },
   schoolRow: {
     flexDirection: 'row',

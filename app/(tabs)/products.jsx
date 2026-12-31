@@ -6,6 +6,8 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
+  ActivityIndicator,
+  Alert,
   StyleSheet,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -39,6 +41,8 @@ export function ProductListScreen() {
 
   const products = useAppStore((s) => s.products);
   const schools = useAppStore((s) => s.schools);
+  const loading = useAppStore((s) => s.loading);
+  const productsError = useAppStore((s) => s.productsError);
   const fetchProducts = useAppStore((s) => s.fetchProducts);
   const fetchSchools = useAppStore((s) => s.fetchSchools);
 
@@ -67,8 +71,15 @@ export function ProductListScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.allSettled([fetchProducts(), fetchSchools()]);
-    setRefreshing(false);
+    try {
+      const results = await Promise.allSettled([fetchProducts(), fetchSchools()]);
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed) {
+        Alert.alert('Refresh Failed', failed.reason?.message || 'Could not refresh catalog.');
+      }
+    } finally {
+      setRefreshing(false);
+    }
   }, [fetchProducts, fetchSchools]);
 
   const filteredProducts = useMemo(() => {
@@ -229,6 +240,9 @@ export function ProductListScreen() {
           onPress={() => setSortSheetVisible(true)}
           style={styles.sortButton}
           activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={`Sort products, currently ${activeSortLabel}`}
         >
           <Text style={styles.sortLabel}>Sort: {activeSortLabel}</Text>
           <Icon name="expand-more" size={16} color={colors.secondary} />
@@ -238,6 +252,8 @@ export function ProductListScreen() {
       <FlatList
         data={filteredProducts}
         keyExtractor={(item) => String(item.id)}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -258,26 +274,40 @@ export function ProductListScreen() {
           />
         )}
         ListEmptyComponent={
-          <EmptyState
-            icon="inventory"
-            title="No products found"
-            subtitle={
-              hasFilters
-                ? 'Try clearing filters or changing your search terms.'
-                : 'Tap ADD PRODUCT to create your first uniform item.'
-            }
-            actionTitle={hasFilters ? 'Reset Filters' : 'Add Product'}
-            onAction={() => {
-              if (hasFilters) {
-                setSearchQuery('');
-                setSelectedSchoolId('all');
-                setSelectedCategory('all');
-                setLowStockOnly(false);
-              } else {
-                router.push('/products/new');
+          loading && products.length === 0 ? (
+            <View style={{ paddingVertical: 48, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={colors.primary} />
+            </View>
+          ) : productsError && products.length === 0 ? (
+            <EmptyState
+              icon="warning"
+              title="Could not load products"
+              subtitle={productsError}
+              actionTitle="Retry"
+              onAction={onRefresh}
+            />
+          ) : (
+            <EmptyState
+              icon="inventory"
+              title="No products found"
+              subtitle={
+                hasFilters
+                  ? 'Try clearing filters or changing your search terms.'
+                  : 'Tap ADD PRODUCT to create your first uniform item.'
               }
-            }}
-          />
+              actionTitle={hasFilters ? 'Reset Filters' : 'Add Product'}
+              onAction={() => {
+                if (hasFilters) {
+                  setSearchQuery('');
+                  setSelectedSchoolId('all');
+                  setSelectedCategory('all');
+                  setLowStockOnly(false);
+                } else {
+                  router.push('/products/new');
+                }
+              }}
+            />
+          )
         }
         contentContainerStyle={[styles.listContent, { paddingBottom: fabBottom + 64 }]}
       />
@@ -286,6 +316,8 @@ export function ProductListScreen() {
         style={[styles.fab, { bottom: fabBottom }]}
         onPress={() => router.push('/products/new')}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Add product"
       >
         <Icon name="add" size={20} color="#FFFFFF" />
         <Text style={styles.fabText}>ADD PRODUCT</Text>

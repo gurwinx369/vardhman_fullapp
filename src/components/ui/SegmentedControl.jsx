@@ -20,6 +20,8 @@ export function SegmentedControl({
             key={itemVal}
             onPress={() => onChange(itemVal)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSelected }}
             style={[
               styles.segment,
               isSelected && styles.segmentSelected,

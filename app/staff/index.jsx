@@ -5,9 +5,11 @@ import {
   FlatList,
   TouchableOpacity,
   RefreshControl,
+  ActivityIndicator,
   Alert,
   StyleSheet,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '@/theme';
 import { AppHeader } from '@/components/layout';
 import {
@@ -24,16 +26,20 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { USE_MOCK_DATA } from '@/data/config';
 
 export default function StaffManagementScreen() {
+  const insets = useSafeAreaInsets();
   const currentUser = useAuthStore((s) => s.user);
   const isAdmin = currentUser?.role === 'admin';
 
   const staff = useAppStore((s) => s.staff);
+  const staffError = useAppStore((s) => s.staffError);
+  const loading = useAppStore((s) => s.loading);
   const fetchStaff = useAppStore((s) => s.fetchStaff);
   const inviteStaff = useAppStore((s) => s.inviteStaff);
   const updateStaff = useAppStore((s) => s.updateStaff);
   const resetStaffPassword = useAppStore((s) => s.resetStaffPassword);
 
   const [refreshing, setRefreshing] = useState(false);
+  const [updatingId, setUpdatingId] = useState(null);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
@@ -41,21 +47,29 @@ export default function StaffManagementScreen() {
   const [invitePassword, setInvitePassword] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('staff');
+  const [inviteError, setInviteError] = useState('');
   const [inviting, setInviting] = useState(false);
 
   const [resetTarget, setResetTarget] = useState(null);
   const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [resetError, setResetError] = useState('');
   const [resetting, setResetting] = useState(false);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchStaff();
-    setRefreshing(false);
+    try {
+      await fetchStaff();
+    } catch (err) {
+      Alert.alert('Refresh Failed', err?.message || 'Could not refresh staff list.');
+    } finally {
+      setRefreshing(false);
+    }
   }, [fetchStaff]);
 
   const handleInvite = async () => {
+    setInviteError('');
     if (inviteName.trim().length < 2) {
-      Alert.alert('Validation Error', 'Name must be at least 2 characters.');
+      setInviteError('Name must be at least 2 characters.');
       return;
     }
     const cleanUsername = inviteUsername.trim().toLowerCase();
@@ -63,19 +77,15 @@ export default function StaffManagementScreen() {
 
     if (!USE_MOCK_DATA) {
       if (!/^[a-z0-9._-]{3,32}$/.test(cleanUsername)) {
-        Alert.alert('Validation Error', 'Username must be 3-32 lowercase letters, numbers, ., _, or -.');
+        setInviteError('Username must be 3-32 lowercase letters, numbers, ., _, or -.');
         return;
       }
-      if (!invitePassword && !cleanEmail) {
-        Alert.alert('Validation Error', 'Provide an initial password (min 10 chars).');
-        return;
-      }
-      if (invitePassword && invitePassword.length < 10) {
-        Alert.alert('Validation Error', 'Initial password must be at least 10 characters.');
+      if (invitePassword.length < 10) {
+        setInviteError('Initial password must be at least 10 characters.');
         return;
       }
     } else if (!cleanEmail.includes('@')) {
-      Alert.alert('Validation Error', 'Enter a valid email address.');
+      setInviteError('Enter a valid email address.');
       return;
     }
 
@@ -88,7 +98,7 @@ export default function StaffManagementScreen() {
       if (!USE_MOCK_DATA) {
         payload.username = cleanUsername;
         if (cleanEmail) payload.email = cleanEmail;
-        if (invitePassword) payload.password = invitePassword;
+        payload.password = invitePassword;
       } else {
         payload.email = cleanEmail;
       }
@@ -99,6 +109,7 @@ export default function StaffManagementScreen() {
       setInvitePassword('');
       setInviteEmail('');
       setInviteRole('staff');
+      setInviteError('');
       Alert.alert(
         USE_MOCK_DATA ? 'Added' : 'Created',
         USE_MOCK_DATA
@@ -106,7 +117,7 @@ export default function StaffManagementScreen() {
           : 'Staff member created and ready to sign in with username & password.'
       );
     } catch (err) {
-      Alert.alert('Invite Failed', err?.message || 'Could not add staff member.');
+      setInviteError(err?.message || 'Could not add staff member.');
     } finally {
       setInviting(false);
     }
@@ -114,8 +125,9 @@ export default function StaffManagementScreen() {
 
   const handleConfirmResetPassword = async () => {
     if (!resetTarget) return;
+    setResetError('');
     if (resetPasswordValue.length < 10) {
-      Alert.alert('Validation Error', 'New password must be at least 10 characters.');
+      setResetError('New password must be at least 10 characters.');
       return;
     }
     setResetting(true);
@@ -123,17 +135,24 @@ export default function StaffManagementScreen() {
       await resetStaffPassword(resetTarget.id, resetPasswordValue);
       setResetTarget(null);
       setResetPasswordValue('');
+      setResetError('');
       Alert.alert('Password Reset', 'Password updated and all active sessions for this user were revoked.');
     } catch (err) {
-      Alert.alert('Reset Failed', err?.message || 'Could not reset password.');
+      setResetError(err?.message || 'Could not reset password.');
     } finally {
       setResetting(false);
     }
   };
 
   const handleToggleActive = (member) => {
+    if (updatingId) return;
     if (member.id === currentUser?.id) {
-      Alert.alert('Blocked', 'You cannot disable your own demo admin account.');
+      Alert.alert(
+        'Blocked',
+        USE_MOCK_DATA
+          ? 'You cannot disable your own demo admin account.'
+          : 'You cannot disable your own admin account.'
+      );
       return;
     }
     const nextActive = !member.active;
@@ -146,7 +165,14 @@ export default function StaffManagementScreen() {
           text: nextActive ? 'Enable' : 'Disable',
           style: nextActive ? 'default' : 'destructive',
           onPress: async () => {
-            await updateStaff(member.id, { active: nextActive });
+            setUpdatingId(member.id);
+            try {
+              await updateStaff(member.id, { active: nextActive });
+            } catch (err) {
+              Alert.alert('Update Failed', err?.message || 'Could not update staff status.');
+            } finally {
+              setUpdatingId(null);
+            }
           },
         },
       ]
@@ -154,8 +180,14 @@ export default function StaffManagementScreen() {
   };
 
   const handleToggleRole = (member) => {
+    if (updatingId) return;
     if (member.id === currentUser?.id) {
-      Alert.alert('Blocked', 'You cannot demote your own demo admin account.');
+      Alert.alert(
+        'Blocked',
+        USE_MOCK_DATA
+          ? 'You cannot demote your own demo admin account.'
+          : 'You cannot demote your own admin account.'
+      );
       return;
     }
     const nextRole = member.role === 'admin' ? 'staff' : 'admin';
@@ -167,7 +199,14 @@ export default function StaffManagementScreen() {
         {
           text: 'Confirm',
           onPress: async () => {
-            await updateStaff(member.id, { role: nextRole });
+            setUpdatingId(member.id);
+            try {
+              await updateStaff(member.id, { role: nextRole });
+            } catch (err) {
+              Alert.alert('Update Failed', err?.message || 'Could not update staff role.');
+            } finally {
+              setUpdatingId(null);
+            }
           },
         },
       ]
@@ -206,10 +245,14 @@ export default function StaffManagementScreen() {
             colors={[colors.primary]}
           />
         }
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: Math.max(insets.bottom, 16) + 84 },
+        ]}
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         renderItem={({ item }) => {
           const isSelf = item.id === currentUser?.id;
+          const isRowBusy = updatingId === item.id;
           return (
             <View style={styles.card}>
               <View style={styles.topRow}>
@@ -236,7 +279,9 @@ export default function StaffManagementScreen() {
                       onPress={() => {
                         setResetTarget(item);
                         setResetPasswordValue('');
+                        setResetError('');
                       }}
+                      disabled={isRowBusy}
                       variant="outline"
                       size="sm"
                     />
@@ -246,12 +291,15 @@ export default function StaffManagementScreen() {
                       <Button
                         title={item.role === 'admin' ? 'MAKE STAFF' : 'MAKE ADMIN'}
                         onPress={() => handleToggleRole(item)}
+                        disabled={isRowBusy}
+                        loading={isRowBusy}
                         variant="outline"
                         size="sm"
                       />
                       <Button
                         title={item.active ? 'DISABLE' : 'ENABLE'}
                         onPress={() => handleToggleActive(item)}
+                        disabled={isRowBusy}
                         variant={item.active ? 'dark' : 'primary'}
                         size="sm"
                       />
@@ -263,18 +311,37 @@ export default function StaffManagementScreen() {
           );
         }}
         ListEmptyComponent={
-          <EmptyState
-            icon="info"
-            title="No staff accounts"
-            subtitle={USE_MOCK_DATA ? 'Tap ADD STAFF to add a demo team member.' : 'Tap ADD STAFF to invite a team member.'}
-          />
+          loading && staff.length === 0 ? (
+            <View style={{ paddingVertical: 48, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={colors.primary} />
+            </View>
+          ) : staffError && staff.length === 0 ? (
+            <EmptyState
+              icon="warning"
+              title="Could not load staff"
+              subtitle={staffError}
+              actionTitle="Retry"
+              onAction={onRefresh}
+            />
+          ) : (
+            <EmptyState
+              icon="info"
+              title="No staff accounts"
+              subtitle={USE_MOCK_DATA ? 'Tap ADD STAFF to add a demo team member.' : 'Tap ADD STAFF to invite a team member.'}
+            />
+          )
         }
       />
 
       <TouchableOpacity
-        style={styles.fab}
-        onPress={() => setInviteOpen(true)}
+        style={[styles.fab, { bottom: Math.max(insets.bottom, 16) + 4 }]}
+        onPress={() => {
+          setInviteError('');
+          setInviteOpen(true);
+        }}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Add staff member"
       >
         <Icon name="add" size={20} color="#FFFFFF" />
         <Text style={styles.fabText}>ADD STAFF</Text>
@@ -282,10 +349,16 @@ export default function StaffManagementScreen() {
 
       <BottomSheet
         visible={inviteOpen}
-        onClose={() => setInviteOpen(false)}
+        onClose={() => {
+          if (!inviting) setInviteOpen(false);
+        }}
+        dismissDisabled={inviting}
         title={USE_MOCK_DATA ? 'Add Demo Staff Member' : 'Invite Staff Member'}
       >
         <View style={{ paddingBottom: 12 }}>
+          {inviteError ? (
+            <Text style={styles.sheetError}>{inviteError}</Text>
+          ) : null}
           <FormField
             label="Full Name"
             value={inviteName}
@@ -347,14 +420,23 @@ export default function StaffManagementScreen() {
 
       <BottomSheet
         visible={Boolean(resetTarget)}
-        onClose={() => setResetTarget(null)}
+        onClose={() => {
+          if (!resetting) setResetTarget(null);
+        }}
+        dismissDisabled={resetting}
         title={resetTarget ? `Reset Password — ${resetTarget.name}` : 'Reset Password'}
       >
         <View style={{ paddingBottom: 12 }}>
+          {resetError ? (
+            <Text style={styles.sheetError}>{resetError}</Text>
+          ) : null}
           <FormField
             label="New Password (min 10 chars)"
             value={resetPasswordValue}
-            onChangeText={setResetPasswordValue}
+            onChangeText={(v) => {
+              setResetPasswordValue(v);
+              if (resetError) setResetError('');
+            }}
             placeholder="Enter new password"
             secureTextEntry
             autoCapitalize="none"
@@ -409,6 +491,7 @@ const styles = StyleSheet.create({
   },
   bottomRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: 1,
@@ -423,7 +506,14 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
+  },
+  sheetError: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.error,
+    marginBottom: 10,
   },
   subLabel: {
     fontFamily: fonts.semiBold,

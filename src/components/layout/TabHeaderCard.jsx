@@ -104,7 +104,9 @@ export function TabHeaderCard() {
             style={styles.actionBtn}
             hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             accessibilityRole="button"
-            accessibilityLabel="Notifications"
+            accessibilityLabel={
+              unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'
+            }
           >
             <Icon name="notifications" size={20} color={colors.ink} />
             {unreadCount > 0 && (
@@ -131,11 +133,18 @@ export function TabHeaderCard() {
       <BottomSheet
         visible={menuOpen}
         onClose={() => setMenuOpen(false)}
-        title={user?.name || 'Demo Account'}
+        title={user?.name || (USE_MOCK_DATA ? 'Demo Account' : 'Account')}
       >
         <View style={styles.menuContainer}>
           <View style={styles.menuUserMeta}>
-            <Text style={styles.menuEmail}>{user?.email || 'demo@vardhman.demo'}</Text>
+            <Text style={styles.menuEmail}>
+              {user?.email ||
+                (user?.username
+                  ? `@${user.username}`
+                  : USE_MOCK_DATA
+                    ? 'demo@vardhman.demo'
+                    : '')}
+            </Text>
             <View style={styles.rolePill}>
               <Text style={styles.roleText}>{(user?.role || 'staff').toUpperCase()}</Text>
             </View>
@@ -143,6 +152,7 @@ export function TabHeaderCard() {
 
           <TouchableOpacity
             style={styles.menuRow}
+            accessibilityRole="button"
             onPress={() => {
               setMenuOpen(false);
               router.push('/orders');
@@ -155,6 +165,7 @@ export function TabHeaderCard() {
 
           <TouchableOpacity
             style={styles.menuRow}
+            accessibilityRole="button"
             onPress={() => {
               setMenuOpen(false);
               router.push('/exchanges');
@@ -168,6 +179,7 @@ export function TabHeaderCard() {
           {isAdmin && (
             <TouchableOpacity
               style={styles.menuRow}
+              accessibilityRole="button"
               onPress={() => {
                 setMenuOpen(false);
                 router.push('/staff');
@@ -180,14 +192,22 @@ export function TabHeaderCard() {
           )}
 
           {USE_MOCK_DATA && (
-            <TouchableOpacity style={styles.menuRow} onPress={handleResetDemo}>
+            <TouchableOpacity
+              style={styles.menuRow}
+              accessibilityRole="button"
+              onPress={handleResetDemo}
+            >
               <Icon name="refresh" size={20} color={colors.secondary} />
               <Text style={styles.menuRowText}>Reset Demo Data</Text>
               <Icon name="chevron-right" size={18} color={colors.muted} />
             </TouchableOpacity>
           )}
 
-          <TouchableOpacity style={[styles.menuRow, styles.logoutRow]} onPress={handleLogout}>
+          <TouchableOpacity
+            style={[styles.menuRow, styles.logoutRow]}
+            accessibilityRole="button"
+            onPress={handleLogout}
+          >
             <Icon name="close" size={20} color={colors.error} />
             <Text style={styles.logoutText}>Log Out</Text>
           </TouchableOpacity>

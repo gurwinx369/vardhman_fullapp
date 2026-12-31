@@ -52,6 +52,9 @@ export function ClassChipGrid({
                 <TouchableOpacity
                   key={preset.id}
                   onPress={() => applyPreset(preset.classes)}
+                  hitSlop={{ top: 6, bottom: 6 }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isMatch }}
                   style={[
                     styles.presetChip,
                     isMatch && styles.presetChipActive,
@@ -82,6 +85,9 @@ export function ClassChipGrid({
               key={cls}
               onPress={() => toggleClass(cls)}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`Class ${cls}`}
+              accessibilityState={{ selected: active }}
               style={[
                 styles.classChip,
                 active ? styles.classChipActive : styles.classChipInactive,
@@ -107,11 +113,21 @@ export function ClassChipGrid({
           {selectedClasses.length === 1 ? 'class' : 'classes'} selected
         </Text>
         <View style={styles.quickActions}>
-          <TouchableOpacity onPress={selectAll} style={styles.actionBtn}>
+          <TouchableOpacity
+            onPress={selectAll}
+            style={styles.actionBtn}
+            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+            accessibilityRole="button"
+          >
             <Text style={styles.actionText}>Select all</Text>
           </TouchableOpacity>
           <Text style={styles.dot}>•</Text>
-          <TouchableOpacity onPress={clearAll} style={styles.actionBtn}>
+          <TouchableOpacity
+            onPress={clearAll}
+            style={styles.actionBtn}
+            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+            accessibilityRole="button"
+          >
             <Text style={[styles.actionText, { color: colors.error }]}>Clear all</Text>
           </TouchableOpacity>
         </View>

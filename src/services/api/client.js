@@ -67,10 +67,20 @@ export function setSessionExpiredHandler(handler) {
  */
 function buildError(response, error, body) {
   if (error && error.name === 'AbortError') {
-    return { code: 'TIMEOUT', message: 'Request timed out', status: 0, details: null };
+    return {
+      code: 'TIMEOUT',
+      message: 'The request took too long. Check your connection and try again.',
+      status: 0,
+      details: null,
+    };
   }
   if (error && !response) {
-    return { code: 'NETWORK', message: error.message || 'Network error', status: 0, details: null };
+    return {
+      code: 'NETWORK',
+      message: 'Unable to reach the server. Check your internet connection and try again.',
+      status: 0,
+      details: null,
+    };
   }
   const status = response?.status || 0;
   const serverMsg = body?.message || body?.error || response?.statusText || 'Unknown error';

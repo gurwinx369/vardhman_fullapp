@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
 import { colors, fonts, radii } from '@/theme';
 
-export function FormField({
+export const FormField = React.forwardRef(function FormField({
   label,
   value,
   onChangeText,
@@ -17,14 +17,16 @@ export function FormField({
   suffix,
   rightIcon,
   onRightIconPress,
+  rightIconAccessibilityLabel,
   editable = true,
   onPress,
   style,
   inputStyle,
   ...props
-}) {
+}, ref) {
   const [isFocused, setIsFocused] = useState(false);
 
+  const effectiveLines = multiline && numberOfLines === 1 ? 3 : numberOfLines;
   const containerBorderColor = error
     ? colors.error
     : isFocused
@@ -36,21 +38,23 @@ export function FormField({
       style={[
         styles.inputWrapper,
         { borderColor: containerBorderColor },
-        multiline && { height: numberOfLines * 24 + 24, alignItems: 'flex-start' },
+        multiline && { minHeight: effectiveLines * 24 + 24, alignItems: 'flex-start' },
         !editable && styles.disabledWrapper,
         inputStyle,
       ]}
     >
       {prefix && <View style={styles.prefixContainer}>{prefix}</View>}
       <TextInput
+        ref={ref}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor="#9CA3AF"
         multiline={multiline}
-        numberOfLines={numberOfLines}
+        numberOfLines={effectiveLines}
         keyboardType={keyboardType}
         editable={editable && !onPress}
+        pointerEvents={onPress ? 'none' : 'auto'}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
         style={[
@@ -65,7 +69,10 @@ export function FormField({
         <TouchableOpacity
           onPress={onRightIconPress || onPress}
           disabled={!onRightIconPress && !onPress}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           style={styles.iconContainer}
+          accessibilityRole={onRightIconPress || onPress ? 'button' : undefined}
+          accessibilityLabel={rightIconAccessibilityLabel}
         >
           {rightIcon}
         </TouchableOpacity>
@@ -85,7 +92,12 @@ export function FormField({
       )}
 
       {onPress ? (
-        <TouchableOpacity onPress={onPress} activeOpacity={0.7}>
+        <TouchableOpacity
+          onPress={onPress}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={label || placeholder}
+        >
           {content}
         </TouchableOpacity>
       ) : (
@@ -99,7 +111,7 @@ export function FormField({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   fieldContainer: {

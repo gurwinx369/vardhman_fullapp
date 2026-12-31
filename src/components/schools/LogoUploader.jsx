@@ -37,17 +37,42 @@ export function LogoUploader({ logoUri, onChangeLogo }) {
         <View style={styles.previewContainer}>
           <Image source={{ uri: logoUri }} style={styles.previewImage} contentFit="contain" />
           <View style={styles.previewMeta}>
-            <Text style={styles.uploadedText}>Crest uploaded</Text>
-            <TouchableOpacity onPress={pickLogo} style={styles.changeBtn}>
+            <Text style={styles.uploadedText}>
+              {/^https?:\/\//i.test(String(logoUri)) ? 'Crest uploaded' : 'Crest selected'}
+            </Text>
+            <TouchableOpacity
+              onPress={pickLogo}
+              style={styles.changeBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Change school logo"
+            >
               <Text style={styles.changeText}>Change</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => onChangeLogo(null)} style={styles.removeBtn}>
+            <TouchableOpacity
+              onPress={() =>
+                Alert.alert('Remove Logo', 'Remove this crest from the school?', [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Remove', style: 'destructive', onPress: () => onChangeLogo(null) },
+                ])
+              }
+              style={styles.removeBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Remove school logo"
+            >
               <Text style={styles.removeText}>Remove</Text>
             </TouchableOpacity>
           </View>
         </View>
       ) : (
-        <TouchableOpacity onPress={pickLogo} style={styles.uploadBox} activeOpacity={0.7}>
+        <TouchableOpacity
+          onPress={pickLogo}
+          style={styles.uploadBox}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Upload school crest or logo"
+        >
           <View style={styles.iconCircle}>
             <Icon name="cloud-upload" size={24} color={colors.primary} />
           </View>

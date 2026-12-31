@@ -20,7 +20,12 @@ export function RecentOrdersCard({ orders = [], onViewAll, onOrderPress, onStatu
         </View>
 
         {onViewAll && (
-          <TouchableOpacity onPress={onViewAll} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <TouchableOpacity
+            onPress={onViewAll}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="View all orders"
+          >
             <Text style={styles.viewAllText}>View all ›</Text>
           </TouchableOpacity>
         )}

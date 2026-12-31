@@ -15,7 +15,12 @@ export function LowStockCard({ items = [], onRestock, onReportPress }) {
         </View>
 
         {onReportPress && (
-          <TouchableOpacity onPress={onReportPress} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <TouchableOpacity
+            onPress={onReportPress}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="View low stock products"
+          >
             <Text style={styles.reportText}>Products ›</Text>
           </TouchableOpacity>
         )}

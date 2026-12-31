@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,13 +6,14 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, useNavigation } from 'expo-router';
 import { colors, fonts, radii } from '@/theme';
 import { AppHeader, StickyActionBar } from '@/components/layout';
-import { Card, FormField, Toggle, BottomSheet, Icon } from '@/components/ui';
+import { Card, FormField, Toggle, BottomSheet, Button, Icon } from '@/components/ui';
 import { ClassChipGrid } from '@/components/schools/ClassChipGrid';
 import { LogoUploader } from '@/components/schools/LogoUploader';
 import { useAppStore } from '@/store/useAppStore';
@@ -22,10 +23,13 @@ import { ALL_CLASSES } from '@/utils/classes';
 
 export default function AddSchoolScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const params = useLocalSearchParams();
   const editId = params.editId ? String(params.editId) : null;
 
   const schools = useAppStore((s) => s.schools);
+  const loadingStore = useAppStore((s) => s.loading);
+  const fetchSchools = useAppStore((s) => s.fetchSchools);
   const addSchool = useAppStore((s) => s.addSchool);
   const updateSchool = useAppStore((s) => s.updateSchool);
   const deleteSchool = useAppStore((s) => s.deleteSchool);
@@ -34,6 +38,28 @@ export default function AddSchoolScreen() {
     () => (editId ? schools.find((s) => String(s.id) === editId) : null),
     [editId, schools]
   );
+
+  const [fetchingMissing, setFetchingMissing] = useState(false);
+  const [missingTried, setMissingTried] = useState(false);
+  const hydratedIdRef = useRef(existingSchool ? String(existingSchool.id) : null);
+  const skipDirtyCheckRef = useRef(false);
+
+  useEffect(() => {
+    if (!editId || existingSchool || USE_MOCK_DATA || missingTried) return;
+    let active = true;
+    setFetchingMissing(true);
+    fetchSchools()
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setFetchingMissing(false);
+          setMissingTried(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [editId, existingSchool, missingTried, fetchSchools]);
 
   const [logoUrl, setLogoUrl] = useState(existingSchool?.logoUrl || null);
   const [schoolName, setSchoolName] = useState(existingSchool?.name || '');
@@ -50,9 +76,92 @@ export default function AddSchoolScreen() {
       : true
   );
 
+  useEffect(() => {
+    if (!existingSchool || hydratedIdRef.current === String(existingSchool.id)) return;
+    hydratedIdRef.current = String(existingSchool.id);
+    setLogoUrl(existingSchool.logoUrl || null);
+    setSchoolName(existingSchool.name || '');
+    setShortName(existingSchool.shortName || '');
+    setBoard(existingSchool.board || 'CBSE');
+    setAddress(existingSchool.address || '');
+    setLocation(existingSchool.location || '');
+    setSelectedClasses(
+      existingSchool.classes?.length > 0 ? [...existingSchool.classes] : ALL_CLASSES.slice(0, 11)
+    );
+    setShowInCustomerApp(
+      existingSchool.showInCustomerApp !== undefined ? existingSchool.showInCustomerApp : true
+    );
+  }, [existingSchool]);
+
+  const initialSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        logoUrl: existingSchool?.logoUrl || null,
+        schoolName: existingSchool?.name || '',
+        shortName: existingSchool?.shortName || '',
+        board: existingSchool?.board || 'CBSE',
+        address: existingSchool?.address || '',
+        location: existingSchool?.location || '',
+        selectedClasses:
+          existingSchool?.classes?.length > 0 ? existingSchool.classes : ALL_CLASSES.slice(0, 11),
+        showInCustomerApp:
+          existingSchool?.showInCustomerApp !== undefined ? existingSchool.showInCustomerApp : true,
+      }),
+    [existingSchool]
+  );
+
+  const isDirty = useMemo(() => {
+    if (editId && !existingSchool) return false;
+    return (
+      JSON.stringify({
+        logoUrl,
+        schoolName,
+        shortName,
+        board,
+        address,
+        location,
+        selectedClasses,
+        showInCustomerApp,
+      }) !== initialSnapshot
+    );
+  }, [
+    editId,
+    existingSchool,
+    logoUrl,
+    schoolName,
+    shortName,
+    board,
+    address,
+    location,
+    selectedClasses,
+    showInCustomerApp,
+    initialSnapshot,
+  ]);
+
   const [boardSheetVisible, setBoardSheetVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const isBusy = isSubmitting || isDeleting;
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
+      if (!isDirty || skipDirtyCheckRef.current || isBusy) return;
+      e.preventDefault();
+      Alert.alert(
+        'Discard Changes?',
+        'You have unsaved changes to this school. Leave without saving?',
+        [
+          { text: 'Keep Editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => navigation.dispatch(e.data.action),
+          },
+        ]
+      );
+    });
+    return unsubscribe;
+  }, [navigation, isDirty, isBusy]);
 
   const activeBoardLabel =
     AFFILIATION_BOARDS.find((b) => b.value === board)?.label || board;
@@ -67,6 +176,11 @@ export default function AddSchoolScreen() {
       Alert.alert('Validation Error', 'School name must not exceed 150 characters.');
       return;
     }
+    const trimmedShort = shortName.trim();
+    if (trimmedShort && trimmedShort.length < 2) {
+      Alert.alert('Validation Error', 'Short name must be at least 2 characters (or leave blank).');
+      return;
+    }
     if (selectedClasses.length === 0) {
       Alert.alert('Validation Error', 'Please select at least one class.');
       return;
@@ -76,7 +190,7 @@ export default function AddSchoolScreen() {
     try {
       const payload = {
         name: trimmedName,
-        shortName: shortName.trim() || undefined,
+        shortName: trimmedShort || undefined,
         board,
         address: address.trim(),
         location: location.trim(),
@@ -87,11 +201,13 @@ export default function AddSchoolScreen() {
 
       if (existingSchool) {
         await updateSchool(existingSchool.id, payload);
+        skipDirtyCheckRef.current = true;
         Alert.alert('Updated', USE_MOCK_DATA ? 'School details updated in demo store!' : 'School details updated!', [
           { text: 'OK', onPress: () => router.back() },
         ]);
       } else {
         await addSchool(payload);
+        skipDirtyCheckRef.current = true;
         Alert.alert('Saved', USE_MOCK_DATA ? 'New demo school added!' : 'New school added!', [
           { text: 'OK', onPress: () => router.back() },
         ]);
@@ -105,9 +221,14 @@ export default function AddSchoolScreen() {
 
   const handleDelete = () => {
     if (!existingSchool) return;
+    const count = Number(existingSchool.productCount) || 0;
+    const productNote =
+      count > 0
+        ? `Its ${count} ${count === 1 ? 'product' : 'products'} will switch to Universal.`
+        : 'Its products will switch to Universal.';
     Alert.alert(
       'Delete School',
-      `Remove "${existingSchool.name}"? Its products will switch to Universal.`,
+      `Remove "${existingSchool.name}"? ${productNote}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -117,6 +238,7 @@ export default function AddSchoolScreen() {
             setIsDeleting(true);
             try {
               await deleteSchool(existingSchool.id);
+              skipDirtyCheckRef.current = true;
               router.back();
             } catch (err) {
               Alert.alert('Delete Failed', err?.message || 'Could not delete school.');
@@ -129,9 +251,34 @@ export default function AddSchoolScreen() {
     );
   };
 
+  if (editId && !existingSchool) {
+    return (
+      <View style={styles.screen}>
+        <AppHeader
+          title="Edit School"
+          subtitle={fetchingMissing || loadingStore ? 'Loading...' : 'Not found'}
+          showBack
+        />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }}>
+          {fetchingMissing || loadingStore ? (
+            <ActivityIndicator size="large" color={colors.primary} />
+          ) : (
+            <>
+              <Text style={styles.cardHeader}>School not found</Text>
+              <Text style={styles.cardSub}>
+                This school may have been deleted or could not be loaded.
+              </Text>
+              <Button title="BACK TO SCHOOLS" onPress={() => router.back()} size="sm" />
+            </>
+          )}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.screen}
     >
       <AppHeader
@@ -140,8 +287,19 @@ export default function AddSchoolScreen() {
         showBack
         rightActions={
           existingSchool ? (
-            <TouchableOpacity onPress={handleDelete} disabled={isDeleting}>
-              <Icon name="delete" size={20} color={colors.error} />
+            <TouchableOpacity
+              onPress={handleDelete}
+              disabled={isBusy}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Delete school"
+              accessibilityState={{ disabled: isBusy }}
+            >
+              {isDeleting ? (
+                <ActivityIndicator size="small" color={colors.error} />
+              ) : (
+                <Icon name="delete" size={20} color={colors.error} />
+              )}
             </TouchableOpacity>
           ) : null
         }
@@ -150,6 +308,7 @@ export default function AddSchoolScreen() {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <Card style={styles.formCard}>
@@ -172,6 +331,7 @@ export default function AddSchoolScreen() {
             value={shortName}
             onChangeText={setShortName}
             placeholder="e.g. GREENFIELD"
+            helper="Min 2 characters if provided"
           />
 
           <FormField
@@ -224,9 +384,11 @@ export default function AddSchoolScreen() {
       <StickyActionBar
         leftTitle="CANCEL"
         onLeftPress={() => router.back()}
+        leftDisabled={isBusy}
         rightTitle={existingSchool ? 'UPDATE SCHOOL' : 'SAVE SCHOOL'}
         onRightPress={handleSaveSchool}
         rightLoading={isSubmitting}
+        rightDisabled={isBusy}
       />
 
       <BottomSheet

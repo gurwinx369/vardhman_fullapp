@@ -44,13 +44,20 @@ export default function DashboardScreen() {
   const orders = useAppStore((s) => s.recentOrders);
   const lowStockItems = useAppStore((s) => s.lowStockItems);
   const dashboardSummary = useAppStore((s) => s.dashboardSummary);
+  const initError = useAppStore((s) => s.initError);
+  const loading = useAppStore((s) => s.loading);
   const loadInitialData = useAppStore((s) => s.loadInitialData);
   const adjustVariantStock = useAppStore((s) => s.adjustVariantStock);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadInitialData();
-    setRefreshing(false);
+    try {
+      await loadInitialData();
+    } catch (err) {
+      Alert.alert('Refresh Failed', err?.message || 'Could not refresh dashboard.');
+    } finally {
+      setRefreshing(false);
+    }
   }, [loadInitialData]);
 
   const openRestock = (item) => {
@@ -65,9 +72,18 @@ export default function DashboardScreen() {
       setRestockError('Missing variant ID for stock adjustment.');
       return;
     }
-    const delta = Number.parseInt(restockDelta, 10);
+    const trimmedDelta = restockDelta.trim();
+    if (!/^-?\d+$/.test(trimmedDelta)) {
+      setRestockError('Enter a whole number quantity (e.g. 10 or -2).');
+      return;
+    }
+    const delta = Number.parseInt(trimmedDelta, 10);
     if (Number.isNaN(delta) || delta === 0) {
       setRestockError('Enter a non-zero integer quantity (e.g. 10 or -2).');
+      return;
+    }
+    if (USE_MOCK_DATA && restockTarget.unitsLeft + delta < 0) {
+      setRestockError(`Cannot reduce stock below 0 (currently ${restockTarget.unitsLeft} units).`);
       return;
     }
     if (restockReason.trim().length < 2) {
@@ -126,11 +142,22 @@ export default function DashboardScreen() {
         />
 
         {/* Quick Management Links */}
+        {initError && !loading ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText} numberOfLines={2}>
+              {initError}
+            </Text>
+            <Button title="RETRY" onPress={onRefresh} variant="outline" size="sm" />
+          </View>
+        ) : null}
+
         <View style={styles.quickRow}>
           <TouchableOpacity
             style={styles.quickBtn}
             onPress={() => router.push('/orders')}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Open Orders"
           >
             <Icon name="shopping-bag" size={18} color={colors.primary} />
             <Text style={styles.quickText}>Orders</Text>
@@ -140,6 +167,8 @@ export default function DashboardScreen() {
             style={styles.quickBtn}
             onPress={() => router.push('/exchanges')}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Open Exchanges"
           >
             <Icon name="swap-horiz" size={18} color={colors.warningText} />
             <Text style={styles.quickText}>Exchanges</Text>
@@ -150,6 +179,8 @@ export default function DashboardScreen() {
               style={styles.quickBtn}
               onPress={() => router.push('/staff')}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Open Staff Management"
             >
               <Icon name="tune" size={18} color={colors.ink} />
               <Text style={styles.quickText}>Staff</Text>
@@ -197,7 +228,10 @@ export default function DashboardScreen() {
 
       <BottomSheet
         visible={Boolean(restockTarget)}
-        onClose={() => setRestockTarget(null)}
+        onClose={() => {
+          if (!restocking) setRestockTarget(null);
+        }}
+        dismissDisabled={restocking}
         title="Adjust Variant Stock"
       >
         {restockTarget && (
@@ -252,6 +286,25 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: 28,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginHorizontal: 16,
+    marginBottom: 12,
+    padding: 12,
+    backgroundColor: colors.blush,
+    borderWidth: 1,
+    borderColor: colors.blushBorder,
+    borderRadius: radii.md,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.error,
   },
   quickRow: {
     flexDirection: 'row',

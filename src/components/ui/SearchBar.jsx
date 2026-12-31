@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, TextInput, TouchableOpacity, StyleSheet, Keyboard } from 'react-native';
 import { colors, fonts, radii } from '@/theme';
 import { Icon } from './Icon';
 
@@ -20,6 +20,9 @@ export function SearchBar({
         placeholderTextColor="#9CA3AF"
         style={styles.input}
         returnKeyType="search"
+        autoCorrect={false}
+        autoCapitalize="none"
+        onSubmitEditing={() => Keyboard.dismiss()}
         clearButtonMode="while-editing"
       />
       {value && value.length > 0 ? (
@@ -28,8 +31,10 @@ export function SearchBar({
             onChangeText('');
             if (onClear) onClear();
           }}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           style={styles.clearBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
         >
           <Icon name="close" size={16} color="#9CA3AF" />
         </TouchableOpacity>

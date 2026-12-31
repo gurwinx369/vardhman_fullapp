@@ -25,6 +25,8 @@ export function AppHeader({
             onPress={() => router.back()}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
           >
             <Icon name="arrow-back" size={24} color={colors.ink} />
           </TouchableOpacity>
@@ -53,6 +55,8 @@ export function AppHeader({
                 onPress={() => router.push('/(tabs)/products')}
                 style={styles.iconBtn}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Search catalog"
               >
                 <Icon name="search" size={22} color={colors.ink} />
               </TouchableOpacity>
@@ -61,6 +65,10 @@ export function AppHeader({
                 onPress={() => router.push('/(tabs)/notifications')}
                 style={styles.iconBtn}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'
+                }
               >
                 <Icon name="notifications" size={22} color={colors.ink} />
                 {unreadCount > 0 && (

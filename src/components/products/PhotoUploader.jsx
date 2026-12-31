@@ -43,8 +43,18 @@ export function PhotoUploader({
   };
 
   const removePhoto = (index) => {
-    const updated = photos.filter((_, i) => i !== index);
-    onChangePhotos(updated);
+    Alert.alert(
+      'Remove Photo',
+      'Remove this photo from the product?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => onChangePhotos(photos.filter((_, i) => i !== index)),
+        },
+      ]
+    );
   };
 
   return (
@@ -73,8 +83,10 @@ export function PhotoUploader({
               {/* Remove button */}
               <TouchableOpacity
                 onPress={() => removePhoto(index)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                 style={styles.removeBtn}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove photo ${index + 1}`}
               >
                 <Icon name="close" size={14} color="#FFFFFF" />
               </TouchableOpacity>
@@ -87,6 +99,8 @@ export function PhotoUploader({
             onPress={pickImage}
             style={styles.addSlot}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Add product photo"
           >
             <View style={styles.addIconCircle}>
               <Icon name="add" size={20} color={colors.primary} />
@@ -97,7 +111,7 @@ export function PhotoUploader({
       </View>
 
       <Text style={styles.hintText}>
-        Up to {maxPhotos} photos. First photo is the cover.
+        Up to {maxPhotos} photos (JPEG, PNG, or WebP, max 5 MB). First photo is the cover.
       </Text>
     </View>
   );

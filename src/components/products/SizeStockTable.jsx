@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { colors, fonts, radii } from '@/theme';
 import { Icon } from '@/components/ui';
+import { LOW_STOCK_THRESHOLD } from '@/constants';
 
 export function SizeStockTable({ sizes = [], onChangeSizes }) {
   const handleUpdate = (index, field, value) => {
@@ -12,18 +13,36 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
 
   const handleRemove = (index) => {
     if (sizes.length <= 1) return; // Keep at least one
-    const updated = sizes.filter((_, i) => i !== index);
-    onChangeSizes(updated);
+    const row = sizes[index];
+    const hasStock = Number(row?.stock) > 0;
+    const isSaved = Boolean(row?.variantId);
+    if (hasStock || isSaved) {
+      Alert.alert(
+        'Remove Size',
+        `Remove size "${row?.size || ''}"${hasStock ? ` (${row.stock} in stock)` : ''}?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: () => onChangeSizes(sizes.filter((_, i) => i !== index)),
+          },
+        ]
+      );
+      return;
+    }
+    onChangeSizes(sizes.filter((_, i) => i !== index));
   };
 
   const handleAddSize = () => {
-    // Guess next size increment
+    // Guess next size increment without duplicating an existing size
+    const existing = new Set(sizes.map((s) => String(s.size || '').trim().toLowerCase()));
     const lastSize = sizes[sizes.length - 1]?.size;
-    let nextSize = '30';
-    if (lastSize && !isNaN(Number(lastSize))) {
-      nextSize = String(Number(lastSize) + 2);
+    let candidate = lastSize && !isNaN(Number(lastSize)) ? Number(lastSize) + 2 : 30;
+    while (existing.has(String(candidate).toLowerCase())) {
+      candidate += 2;
     }
-    onChangeSizes([...sizes, { variantId: null, size: nextSize, color: 'Default', stock: '10' }]);
+    onChangeSizes([...sizes, { variantId: null, size: String(candidate), color: 'Default', stock: '10' }]);
   };
 
   return (
@@ -38,7 +57,7 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
       {/* Rows */}
       {sizes.map((item, index) => {
         const stockNum = Number(item.stock);
-        const isLow = item.stock !== '' && !isNaN(stockNum) && stockNum > 0 && stockNum <= 3;
+        const isLow = item.stock !== '' && !isNaN(stockNum) && stockNum > 0 && stockNum <= LOW_STOCK_THRESHOLD;
         const isOut = item.stock !== '' && !isNaN(stockNum) && stockNum === 0;
 
         return (
@@ -49,8 +68,14 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
                 value={item.size}
                 onChangeText={(val) => handleUpdate(index, 'size', val)}
                 placeholder="24"
+                accessibilityLabel={`Size for row ${index + 1}`}
                 style={styles.cellInput}
               />
+              {item.color && item.color !== 'Default' ? (
+                <Text style={styles.colorSub} numberOfLines={1}>
+                  {item.color}
+                </Text>
+              ) : null}
             </View>
 
             {/* Stock Cell */}
@@ -61,6 +86,7 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
                   onChangeText={(val) => handleUpdate(index, 'stock', val)}
                   keyboardType="number-pad"
                   placeholder="0"
+                  accessibilityLabel={`Stock quantity for size ${item.size || index + 1}`}
                   style={[styles.cellInput, styles.stockInput]}
                 />
                 {isLow && (
@@ -81,8 +107,11 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
               <TouchableOpacity
                 onPress={() => handleRemove(index)}
                 disabled={sizes.length <= 1}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 style={[styles.deleteBtn, sizes.length <= 1 && styles.disabledBtn]}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove size ${item.size || index + 1}`}
+                accessibilityState={{ disabled: sizes.length <= 1 }}
               >
                 <Icon
                   name="delete"
@@ -172,7 +201,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   stockInput: {
-    width: 60,
+    minWidth: 60,
+  },
+  colorSub: {
+    fontFamily: fonts.regular,
+    fontSize: 10,
+    color: colors.muted,
+    marginTop: 2,
   },
   lowStockBadge: {
     backgroundColor: colors.warningBg,
