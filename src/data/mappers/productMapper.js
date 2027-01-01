@@ -57,13 +57,30 @@ export function mapProductFromApi(dto) {
       ? dto.classLevels.map(codeToDisplayClass).filter(Boolean)
       : [];
 
+  const defaultPrice = Number(dto.price ?? dto.sellingPrice) || 0;
+  const defaultMrp = Number(dto.mrp) || defaultPrice;
+
   const sizes = Array.isArray(dto.sizes)
-    ? dto.sizes.map((s) => ({
-        variantId: s.variantId ?? s.id ?? null,
-        size: String(s.size ?? ''),
-        color: s.color || 'Default',
-        stock: Math.max(0, Number.parseInt(s.stock, 10) || 0),
-      }))
+    ? dto.sizes.map((s) => {
+        const variantPrice =
+          s.price !== undefined && s.price !== null && s.price !== ''
+            ? Number(s.price)
+            : defaultPrice;
+        const variantMrp =
+          s.mrp !== undefined && s.mrp !== null && s.mrp !== ''
+            ? Number(s.mrp)
+            : defaultMrp >= variantPrice
+              ? defaultMrp
+              : variantPrice;
+        return {
+          variantId: s.variantId ?? s.id ?? null,
+          size: String(s.size ?? ''),
+          color: s.color || 'Default',
+          stock: Math.max(0, Number.parseInt(s.stock, 10) || 0),
+          price: Number.isFinite(variantPrice) ? variantPrice : defaultPrice,
+          mrp: Number.isFinite(variantMrp) ? variantMrp : variantPrice,
+        };
+      })
     : [];
 
   const totalStock = Number.isFinite(Number(dto.stock))
@@ -76,8 +93,8 @@ export function mapProductFromApi(dto) {
   else if (totalStock === 0) status = 'OUT_OF_STOCK';
   else if (hasLowVariant || totalStock <= LOW_STOCK_THRESHOLD) status = 'LOW_STOCK';
 
-  const price = Number(dto.price ?? dto.sellingPrice) || 0;
-  const mrp = Number(dto.mrp) || price;
+  const price = sizes.length > 0 ? Math.min(...sizes.map((s) => s.price)) : defaultPrice;
+  const mrp = sizes.length > 0 ? Math.min(...sizes.map((s) => s.mrp)) : defaultMrp;
   const schoolName = dto.school ?? dto.schoolName ?? 'Universal';
 
   return {
@@ -123,12 +140,18 @@ export function mapProductToApi(form) {
       : [];
 
   const variants = rawSizes.map((s, idx) => {
+    const rawPrice = s.price !== undefined && s.price !== null && String(s.price).trim() !== ''
+      ? Number(s.price)
+      : price;
+    const rawMrp = s.mrp !== undefined && s.mrp !== null && String(s.mrp).trim() !== ''
+      ? Number(s.mrp)
+      : mrp || rawPrice;
     const entry = {
       size: String(s.size ?? '').trim(),
       sizeSortOrder: Number.isInteger(s.sizeSortOrder) ? s.sizeSortOrder : idx,
       color: String(s.color || 'Default').trim() || 'Default',
-      price: Number(s.price ?? price) || price,
-      mrp: Number(s.mrp ?? mrp) || mrp,
+      price: Number.isFinite(rawPrice) ? rawPrice : price,
+      mrp: Number.isFinite(rawMrp) ? rawMrp : rawPrice,
       stock: Math.max(0, Number.parseInt(s.stock, 10) || 0),
     };
     const existingId = s.variantId || s.id;

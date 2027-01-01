@@ -6,6 +6,21 @@ import { ProductThumb } from './ProductThumb';
 import { formatINR } from '@/utils/format';
 import { LOW_STOCK_THRESHOLD } from '@/constants';
 
+function formatPriceDisplay(product) {
+  const prices = Array.isArray(product.sizes)
+    ? product.sizes.map((s) => Number(s.price)).filter((n) => Number.isFinite(n) && n > 0)
+    : [];
+  if (prices.length > 0) {
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    if (max > min) {
+      return `${formatINR(min)} – ${formatINR(max)}`;
+    }
+    return formatINR(min);
+  }
+  return formatINR(product.sellingPrice || product.price);
+}
+
 export function ProductRow({ product, onPress }) {
   const totalStock = product.totalStock ?? product.sizes?.reduce((sum, s) => sum + (Number(s.stock) || 0), 0) ?? 0;
   const isOutOfStock = totalStock === 0;
@@ -34,7 +49,7 @@ export function ProductRow({ product, onPress }) {
           {product.classesSummary ? ` • ${product.classesSummary}` : product.classes ? ` • ${product.classes}` : ''}
         </Text>
         <View style={styles.priceStockRow}>
-          <Text style={styles.price}>{formatINR(product.sellingPrice || product.price)}</Text>
+          <Text style={styles.price}>{formatPriceDisplay(product)}</Text>
           <Text style={styles.dot}>•</Text>
           <Text
             style={[

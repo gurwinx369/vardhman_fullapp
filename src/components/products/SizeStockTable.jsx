@@ -4,7 +4,12 @@ import { colors, fonts, radii } from '@/theme';
 import { Icon } from '@/components/ui';
 import { LOW_STOCK_THRESHOLD } from '@/constants';
 
-export function SizeStockTable({ sizes = [], onChangeSizes }) {
+export function SizeStockTable({
+  sizes = [],
+  onChangeSizes,
+  defaultPrice = '',
+  defaultMrp = '',
+}) {
   const handleUpdate = (index, field, value) => {
     const updated = [...sizes];
     updated[index] = { ...updated[index], [field]: value };
@@ -12,7 +17,7 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
   };
 
   const handleRemove = (index) => {
-    if (sizes.length <= 1) return; // Keep at least one
+    if (sizes.length <= 1) return;
     const row = sizes[index];
     const hasStock = Number(row?.stock) > 0;
     const isSaved = Boolean(row?.variantId);
@@ -35,82 +40,93 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
   };
 
   const handleAddSize = () => {
-    // Guess next size increment without duplicating an existing size
     const existing = new Set(sizes.map((s) => String(s.size || '').trim().toLowerCase()));
-    const lastSize = sizes[sizes.length - 1]?.size;
-    let candidate = lastSize && !isNaN(Number(lastSize)) ? Number(lastSize) + 2 : 30;
+    const last = sizes[sizes.length - 1];
+    let candidate = last?.size && !isNaN(Number(last.size)) ? Number(last.size) + 2 : 30;
     while (existing.has(String(candidate).toLowerCase())) {
       candidate += 2;
     }
-    onChangeSizes([...sizes, { variantId: null, size: String(candidate), color: 'Default', stock: '10' }]);
+    const inheritedPrice =
+      last?.price !== undefined && String(last.price).trim() !== ''
+        ? String(last.price)
+        : String(defaultPrice ?? '');
+    const inheritedMrp =
+      last?.mrp !== undefined && String(last.mrp).trim() !== ''
+        ? String(last.mrp)
+        : String(defaultMrp ?? '');
+    onChangeSizes([
+      ...sizes,
+      {
+        variantId: null,
+        size: String(candidate),
+        color: 'Default',
+        stock: '10',
+        price: inheritedPrice,
+        mrp: inheritedMrp,
+      },
+    ]);
   };
 
   return (
     <View style={styles.container}>
-      {/* Table Header */}
-      <View style={styles.tableHeader}>
-        <Text style={[styles.headerCell, styles.sizeCol]}>Size</Text>
-        <Text style={[styles.headerCell, styles.stockCol]}>Stock Qty</Text>
-        <Text style={[styles.headerCell, styles.actionCol]}>Action</Text>
-      </View>
-
-      {/* Rows */}
       {sizes.map((item, index) => {
         const stockNum = Number(item.stock);
-        const isLow = item.stock !== '' && !isNaN(stockNum) && stockNum > 0 && stockNum <= LOW_STOCK_THRESHOLD;
+        const isLow =
+          item.stock !== '' && !isNaN(stockNum) && stockNum > 0 && stockNum <= LOW_STOCK_THRESHOLD;
         const isOut = item.stock !== '' && !isNaN(stockNum) && stockNum === 0;
+        const label = item.size || `row ${index + 1}`;
 
         return (
-          <View key={`size-row-${index}`} style={styles.row}>
-            {/* Size Cell */}
-            <View style={[styles.cell, styles.sizeCol]}>
-              <TextInput
-                value={item.size}
-                onChangeText={(val) => handleUpdate(index, 'size', val)}
-                placeholder="24"
-                accessibilityLabel={`Size for row ${index + 1}`}
-                style={styles.cellInput}
-              />
-              {item.color && item.color !== 'Default' ? (
-                <Text style={styles.colorSub} numberOfLines={1}>
-                  {item.color}
-                </Text>
-              ) : null}
-            </View>
+          <View key={`size-row-${index}`} style={styles.rowCard}>
+            {/* Line 1: Size + Stock Qty + Delete */}
+            <View style={styles.topLine}>
+              <View style={styles.sizeCol}>
+                <Text style={styles.fieldLabel}>Size</Text>
+                <TextInput
+                  value={item.size}
+                  onChangeText={(val) => handleUpdate(index, 'size', val)}
+                  placeholder="28"
+                  accessibilityLabel={`Size for row ${index + 1}`}
+                  style={styles.cellInput}
+                />
+                {item.color && item.color !== 'Default' ? (
+                  <Text style={styles.colorSub} numberOfLines={1}>
+                    {item.color}
+                  </Text>
+                ) : null}
+              </View>
 
-            {/* Stock Cell */}
-            <View style={[styles.cell, styles.stockCol]}>
-              <View style={styles.stockInputRow}>
+              <View style={styles.stockCol}>
+                <View style={styles.labelRow}>
+                  <Text style={styles.fieldLabel}>Stock Qty</Text>
+                  {isLow && (
+                    <View style={styles.lowStockBadge}>
+                      <Text style={styles.lowStockBadgeText}>Low</Text>
+                    </View>
+                  )}
+                  {isOut && (
+                    <View style={styles.outStockBadge}>
+                      <Text style={styles.outStockBadgeText}>Out</Text>
+                    </View>
+                  )}
+                </View>
                 <TextInput
                   value={String(item.stock ?? '')}
                   onChangeText={(val) => handleUpdate(index, 'stock', val)}
                   keyboardType="number-pad"
                   placeholder="0"
-                  accessibilityLabel={`Stock quantity for size ${item.size || index + 1}`}
-                  style={[styles.cellInput, styles.stockInput]}
+                  accessibilityLabel={`Stock quantity for size ${label}`}
+                  style={styles.cellInput}
                 />
-                {isLow && (
-                  <View style={styles.lowStockBadge}>
-                    <Text style={styles.lowStockBadgeText}>Low Stock</Text>
-                  </View>
-                )}
-                {isOut && (
-                  <View style={styles.outStockBadge}>
-                    <Text style={styles.outStockBadgeText}>Out of stock</Text>
-                  </View>
-                )}
               </View>
-            </View>
 
-            {/* Action Cell */}
-            <View style={[styles.cell, styles.actionCol]}>
               <TouchableOpacity
                 onPress={() => handleRemove(index)}
                 disabled={sizes.length <= 1}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 style={[styles.deleteBtn, sizes.length <= 1 && styles.disabledBtn]}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove size ${item.size || index + 1}`}
+                accessibilityLabel={`Remove size ${label}`}
                 accessibilityState={{ disabled: sizes.length <= 1 }}
               >
                 <Icon
@@ -119,6 +135,39 @@ export function SizeStockTable({ sizes = [], onChangeSizes }) {
                   color={sizes.length <= 1 ? '#D1D5DB' : colors.muted}
                 />
               </TouchableOpacity>
+            </View>
+
+            {/* Line 2: Per-size Selling Price (Rate) + MRP */}
+            <View style={styles.priceLine}>
+              <View style={styles.priceCol}>
+                <Text style={styles.fieldLabel}>Rate / Selling Price (₹) *</Text>
+                <View style={styles.currencyInputWrap}>
+                  <Text style={styles.currencyPrefix}>₹</Text>
+                  <TextInput
+                    value={String(item.price ?? '')}
+                    onChangeText={(val) => handleUpdate(index, 'price', val)}
+                    keyboardType="numeric"
+                    placeholder="330"
+                    accessibilityLabel={`Rate for size ${label}`}
+                    style={[styles.cellInput, styles.currencyInput]}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.priceCol}>
+                <Text style={styles.fieldLabel}>MRP (₹)</Text>
+                <View style={styles.currencyInputWrap}>
+                  <Text style={styles.currencyPrefix}>₹</Text>
+                  <TextInput
+                    value={String(item.mrp ?? '')}
+                    onChangeText={(val) => handleUpdate(index, 'mrp', val)}
+                    keyboardType="numeric"
+                    placeholder="350"
+                    accessibilityLabel={`MRP for size ${label}`}
+                    style={[styles.cellInput, styles.currencyInput]}
+                  />
+                </View>
+              </View>
             </View>
           </View>
         );
@@ -146,62 +195,72 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginTop: 8,
   },
-  tableHeader: {
-    flexDirection: 'row',
-    backgroundColor: '#F3F0EC',
-    paddingVertical: 8,
+  rowCard: {
     paddingHorizontal: 12,
+    paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: '#E8E3DE',
+    backgroundColor: colors.surface,
+    gap: 8,
   },
-  headerCell: {
-    fontFamily: fonts.semiBold,
-    fontSize: 11,
-    color: colors.secondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+  topLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+  },
+  priceLine: {
+    flexDirection: 'row',
+    gap: 10,
   },
   sizeCol: {
-    width: '30%',
+    width: '34%',
   },
   stockCol: {
     flex: 1,
   },
-  actionCol: {
-    width: 50,
-    alignItems: 'center',
+  priceCol: {
+    flex: 1,
   },
-  row: {
+  labelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F0EC',
-    backgroundColor: colors.surface,
+    justifyContent: 'space-between',
+    marginBottom: 4,
   },
-  cell: {
-    justifyContent: 'center',
+  fieldLabel: {
+    fontFamily: fonts.semiBold,
+    fontSize: 10,
+    color: colors.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 4,
   },
   cellInput: {
     backgroundColor: '#FAF8F5',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     fontFamily: fonts.medium,
     fontSize: 13,
     color: colors.ink,
-    minHeight: 34,
+    minHeight: 38,
   },
-  stockInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  currencyInputWrap: {
+    position: 'relative',
+    justifyContent: 'center',
   },
-  stockInput: {
-    minWidth: 60,
+  currencyPrefix: {
+    position: 'absolute',
+    left: 10,
+    zIndex: 1,
+    fontFamily: fonts.semiBold,
+    fontSize: 13,
+    color: colors.muted,
+  },
+  currencyInput: {
+    paddingLeft: 24,
   },
   colorSub: {
     fontFamily: fonts.regular,
@@ -212,7 +271,7 @@ const styles = StyleSheet.create({
   lowStockBadge: {
     backgroundColor: colors.warningBg,
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 1,
     borderRadius: radii.sm,
   },
   lowStockBadgeText: {
@@ -223,7 +282,7 @@ const styles = StyleSheet.create({
   outStockBadge: {
     backgroundColor: colors.blush,
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 1,
     borderRadius: radii.sm,
   },
   outStockBadgeText: {
@@ -232,7 +291,8 @@ const styles = StyleSheet.create({
     color: colors.error,
   },
   deleteBtn: {
-    padding: 6,
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -242,14 +302,14 @@ const styles = StyleSheet.create({
   addSizeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: 12,
     gap: 4,
     backgroundColor: colors.surface,
   },
   addSizeText: {
     fontFamily: fonts.semiBold,
-    fontSize: 12,
+    fontSize: 13,
     color: colors.primary,
   },
 });

@@ -31,27 +31,29 @@ import { USE_MOCK_DATA } from '@/data/config';
 import { PRODUCT_CATEGORIES, GENDERS } from '@/constants';
 import { ALL_CLASSES } from '@/utils/classes';
 
-function validateProductData({ name, sellingPrice, mrp, description, sizes }) {
+function mapSizesForForm(product) {
+  if (product?.sizes?.length > 0) {
+    const fallbackPrice = product.sellingPrice ?? product.price ?? '';
+    const fallbackMrp = product.mrp ?? '';
+    return product.sizes.map((s) => ({
+      variantId: s.variantId || null,
+      size: String(s.size ?? ''),
+      color: s.color || 'Default',
+      stock: String(s.stock ?? 0),
+      price: s.price !== undefined && s.price !== null ? String(s.price) : String(fallbackPrice),
+      mrp: s.mrp !== undefined && s.mrp !== null ? String(s.mrp) : String(fallbackMrp),
+    }));
+  }
+  return [{ variantId: null, size: '28', color: 'Default', stock: '10', price: '', mrp: '' }];
+}
+
+function validateProductData({ name, description, sizes }) {
   const trimmedName = name.trim();
   if (trimmedName.length < 2) {
     return 'Item name must be at least 2 characters.';
   }
   if (trimmedName.length > 150) {
     return 'Item name must not exceed 150 characters.';
-  }
-
-  const numPrice = Number(sellingPrice);
-  if (!String(sellingPrice).trim() || Number.isNaN(numPrice) || numPrice <= 0 || numPrice > 1000000) {
-    return 'Enter a valid selling price greater than ₹0.';
-  }
-
-  const numMrp = String(mrp).trim() ? Number(mrp) : numPrice;
-  if (Number.isNaN(numMrp) || numMrp <= 0 || numMrp > 1000000) {
-    return 'Enter a valid MRP greater than ₹0.';
-  }
-
-  if (numPrice > numMrp) {
-    return `Selling price (₹${numPrice}) cannot exceed MRP (₹${numMrp}).`;
   }
 
   if (description.trim().length > 2000) {
@@ -78,6 +80,22 @@ function validateProductData({ name, sellingPrice, mrp, description, sizes }) {
     const stockStr = String(s.stock ?? '').trim();
     if (!/^\d+$/.test(stockStr)) {
       return `Stock for size "${sizeLabel}" must be a whole number >= 0.`;
+    }
+
+    const priceStr = String(s.price ?? '').trim();
+    const numPrice = Number(priceStr);
+    if (!priceStr || Number.isNaN(numPrice) || numPrice <= 0 || numPrice > 1000000) {
+      return `Enter a valid Rate / Selling Price (₹) for size "${sizeLabel}".`;
+    }
+
+    const mrpStr = String(s.mrp ?? '').trim();
+    const numMrp = mrpStr ? Number(mrpStr) : numPrice;
+    if (Number.isNaN(numMrp) || numMrp <= 0 || numMrp > 1000000) {
+      return `Enter a valid MRP (₹) for size "${sizeLabel}".`;
+    }
+
+    if (numPrice > numMrp) {
+      return `Rate (₹${numPrice}) cannot exceed MRP (₹${numMrp}) for size "${sizeLabel}".`;
     }
   }
 
@@ -139,22 +157,14 @@ export default function AddProductScreen() {
   const [category, setCategory] = useState(existingProduct?.category || 'shirts');
   const [gender, setGender] = useState(existingProduct?.gender || 'Unisex');
   const [description, setDescription] = useState(existingProduct?.description || '');
+  const [useSamePrice, setUseSamePrice] = useState(false); // OFF by default to avoid confusion
   const [sellingPrice, setSellingPrice] = useState(
     existingProduct ? String(existingProduct.sellingPrice ?? existingProduct.price ?? '') : ''
   );
   const [mrp, setMrp] = useState(
     existingProduct ? String(existingProduct.mrp ?? '') : ''
   );
-  const [sizes, setSizes] = useState(
-    existingProduct?.sizes?.length > 0
-      ? existingProduct.sizes.map((s) => ({
-          variantId: s.variantId || null,
-          size: String(s.size ?? ''),
-          color: s.color || 'Default',
-          stock: String(s.stock ?? 0),
-        }))
-      : [{ variantId: null, size: '28', color: 'Default', stock: '10' }]
-  );
+  const [sizes, setSizes] = useState(() => mapSizesForForm(existingProduct));
   const [includeInSet, setIncludeInSet] = useState(
     existingProduct ? Boolean(existingProduct.isSetItem) : false
   );
@@ -176,16 +186,7 @@ export default function AddProductScreen() {
     setDescription(existingProduct.description || '');
     setSellingPrice(String(existingProduct.sellingPrice ?? existingProduct.price ?? ''));
     setMrp(String(existingProduct.mrp ?? ''));
-    setSizes(
-      existingProduct.sizes?.length > 0
-        ? existingProduct.sizes.map((s) => ({
-            variantId: s.variantId || null,
-            size: String(s.size ?? ''),
-            color: s.color || 'Default',
-            stock: String(s.stock ?? 0),
-          }))
-        : [{ variantId: null, size: '28', color: 'Default', stock: '10' }]
-    );
+    setSizes(mapSizesForForm(existingProduct));
     setIncludeInSet(Boolean(existingProduct.isSetItem));
     setIsDraft(Boolean(existingProduct.draft));
   }, [existingProduct]);
@@ -200,19 +201,7 @@ export default function AddProductScreen() {
         category: existingProduct?.category || 'shirts',
         gender: existingProduct?.gender || 'Unisex',
         description: existingProduct?.description || '',
-        sellingPrice: existingProduct
-          ? String(existingProduct.sellingPrice ?? existingProduct.price ?? '')
-          : '',
-        mrp: existingProduct ? String(existingProduct.mrp ?? '') : '',
-        sizes:
-          existingProduct?.sizes?.length > 0
-            ? existingProduct.sizes.map((s) => ({
-                variantId: s.variantId || null,
-                size: String(s.size ?? ''),
-                color: s.color || 'Default',
-                stock: String(s.stock ?? 0),
-              }))
-            : [{ variantId: null, size: '28', color: 'Default', stock: '10' }],
+        sizes: mapSizesForForm(existingProduct),
         includeInSet: Boolean(existingProduct?.isSetItem),
         isDraft: Boolean(existingProduct?.draft),
       }),
@@ -230,8 +219,6 @@ export default function AddProductScreen() {
         category,
         gender,
         description,
-        sellingPrice,
-        mrp,
         sizes,
         includeInSet,
         isDraft,
@@ -247,8 +234,6 @@ export default function AddProductScreen() {
     category,
     gender,
     description,
-    sellingPrice,
-    mrp,
     sizes,
     includeInSet,
     isDraft,
@@ -288,11 +273,30 @@ export default function AddProductScreen() {
   const availableClasses =
     selectedSchool?.classes?.length > 0 ? selectedSchool.classes : ALL_CLASSES;
 
+  const handleApplySamePrice = () => {
+    const numPrice = Number(sellingPrice);
+    if (!String(sellingPrice).trim() || Number.isNaN(numPrice) || numPrice <= 0) {
+      Alert.alert('Invalid Rate', 'Enter a valid selling price greater than ₹0 first.');
+      return;
+    }
+    const mrpStr = String(mrp).trim();
+    const numMrp = mrpStr ? Number(mrpStr) : numPrice;
+    if (Number.isNaN(numMrp) || numMrp < numPrice) {
+      Alert.alert('Invalid MRP', `MRP must be at least ₹${numPrice}.`);
+      return;
+    }
+    setSizes((prev) =>
+      prev.map((row) => ({
+        ...row,
+        price: String(numPrice),
+        mrp: String(numMrp),
+      }))
+    );
+  };
+
   const handleSave = async (draftOverride = null) => {
     const validationError = validateProductData({
       name,
-      sellingPrice,
-      mrp,
       description,
       sizes,
     });
@@ -301,8 +305,18 @@ export default function AddProductScreen() {
       return;
     }
 
-    const numPrice = Number(sellingPrice);
-    const numMrp = String(mrp).trim() ? Number(mrp) : numPrice;
+    const normalizedSizes = sizes.map((s) => {
+      const rowPrice = Number(String(s.price).trim());
+      const rowMrpStr = String(s.mrp ?? '').trim();
+      const rowMrp = rowMrpStr ? Number(rowMrpStr) : rowPrice;
+      return {
+        ...s,
+        price: rowPrice,
+        mrp: rowMrp,
+      };
+    });
+    const minPrice = Math.min(...normalizedSizes.map((s) => s.price));
+    const minMrp = Math.min(...normalizedSizes.map((s) => s.mrp));
 
     const payload = {
       name: name.trim(),
@@ -310,12 +324,12 @@ export default function AddProductScreen() {
       category,
       gender,
       description: description.trim(),
-      sellingPrice: numPrice,
-      price: numPrice,
-      mrp: numMrp,
+      sellingPrice: minPrice,
+      price: minPrice,
+      mrp: minMrp,
       classes: selectedClasses,
       photos,
-      sizes,
+      sizes: normalizedSizes,
       isSetItem: includeInSet,
       draft: draftOverride !== null ? draftOverride : isDraft,
     };
@@ -503,34 +517,56 @@ export default function AddProductScreen() {
         </Card>
 
         <Card style={styles.formCard}>
-          <Text style={styles.cardHeader}>Price &amp; Size Variants</Text>
-
-          <View style={styles.priceRow}>
-            <View style={styles.priceCol}>
-              <FormField
-                label="Selling Price (₹)"
-                value={sellingPrice}
-                onChangeText={setSellingPrice}
-                keyboardType="numeric"
-                prefix={<Text style={styles.currencyPrefix}>₹</Text>}
-                required
-              />
-            </View>
-            <View style={styles.priceCol}>
-              <FormField
-                label="MRP (₹)"
-                value={mrp}
-                onChangeText={setMrp}
-                keyboardType="numeric"
-                prefix={<Text style={styles.currencyPrefix}>₹</Text>}
-              />
-            </View>
-          </View>
-
+          <Text style={styles.cardHeader}>Size, Stock &amp; Rate</Text>
           <Text style={styles.helperText}>
-            Sizes stay as strings (e.g. &quot;28&quot;, &quot;30&quot;, &quot;M&quot;, &quot;XL&quot;).
+            Set a separate Rate and MRP for each size below (e.g. &quot;28&quot;, &quot;30&quot;, &quot;M&quot;, &quot;XL&quot;).
           </Text>
-          <SizeStockTable sizes={sizes} onChangeSizes={setSizes} />
+
+          <SizeStockTable
+            sizes={sizes}
+            onChangeSizes={setSizes}
+            defaultPrice={useSamePrice ? sellingPrice : ''}
+            defaultMrp={useSamePrice ? mrp : ''}
+          />
+
+          <View style={{ height: 12 }} />
+          <Toggle
+            value={useSamePrice}
+            onValueChange={setUseSamePrice}
+            label="Use same price for all sizes"
+            description="Optional shortcut to fill every row at once"
+          />
+
+          {useSamePrice && (
+            <View style={{ marginTop: 12, gap: 10 }}>
+              <View style={styles.priceRow}>
+                <View style={styles.priceCol}>
+                  <FormField
+                    label="Rate / Selling Price (₹)"
+                    value={sellingPrice}
+                    onChangeText={setSellingPrice}
+                    keyboardType="numeric"
+                    prefix={<Text style={styles.currencyPrefix}>₹</Text>}
+                  />
+                </View>
+                <View style={styles.priceCol}>
+                  <FormField
+                    label="MRP (₹)"
+                    value={mrp}
+                    onChangeText={setMrp}
+                    keyboardType="numeric"
+                    prefix={<Text style={styles.currencyPrefix}>₹</Text>}
+                  />
+                </View>
+              </View>
+              <Button
+                title="APPLY TO ALL SIZES"
+                variant="outline"
+                size="sm"
+                onPress={handleApplySamePrice}
+              />
+            </View>
+          )}
         </Card>
 
         <Card style={styles.formCard}>

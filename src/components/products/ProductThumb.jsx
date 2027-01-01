@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, Image } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { colors, radii } from '@/theme';
 import { Icon } from '@/components/ui';
 
@@ -19,24 +20,32 @@ function getFallbackIcon(name, category) {
   return 'shopping-bag';
 }
 
+function withThumbWidth(rawUri, displaySize) {
+  const trimmed = rawUri.trim();
+  if (!trimmed.includes('/api/v1/uploads/files/') || trimmed.includes('?')) {
+    return trimmed;
+  }
+  const w = displaySize > 80 ? 320 : 160;
+  return `${trimmed}?w=${w}`;
+}
+
 export function ProductThumb({ uri, name, category, size = 52, style }) {
   const [hasError, setHasError] = useState(false);
 
+  const finalUri =
+    typeof uri === 'string' && uri.trim().length > 0
+      ? withThumbWidth(uri, size)
+      : null;
+
   useEffect(() => {
     setHasError(false);
-  }, [uri]);
+  }, [finalUri]);
 
-  // Accepts both local require() (number/object) and remote string URL ("https://...")
   let imageSource = null;
-  if (uri) {
-    if (typeof uri === 'string') {
-      const cleanUri = uri.trim();
-      if (cleanUri.length > 0) {
-        imageSource = { uri: cleanUri };
-      }
-    } else {
-      imageSource = uri;
-    }
+  if (finalUri) {
+    imageSource = { uri: finalUri };
+  } else if (uri && typeof uri !== 'string') {
+    imageSource = uri;
   }
 
   if (imageSource && !hasError) {
@@ -51,7 +60,10 @@ export function ProductThumb({ uri, name, category, size = 52, style }) {
         <Image
           source={imageSource}
           style={styles.image}
-          resizeMode="cover"
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={120}
+          recyclingKey={finalUri || undefined}
           onError={() => setHasError(true)}
         />
       </View>
